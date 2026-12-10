@@ -1082,3 +1082,7 @@ body { font-size: 14px; }
   body.imprimiendo-refuerzo .ref-pdf-on, body.imprimiendo-refuerzo .ref-pdf-tabla thead th, body.imprimiendo-refuerzo .ref-pdf-dec thead th, body.imprimiendo-refuerzo .ref-pdf-cab th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .ref-pdf-tabla tr, .ref-pdf-dec tr { break-inside: avoid; }
 }
+.ref-medidas { border: 1px solid var(--borde); border-radius: 8px; padding: 4px 10px 6px; margin: 0 0 8px; }
+.ref-medidas legend { font-weight: 800; font-size: .85rem; padding: 0 4px; }
+.ref-medidas-fila { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .88rem; }
+.ref-medidas .nota-pie { margin: 2px 0 0; }
