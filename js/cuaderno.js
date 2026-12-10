@@ -2008,6 +2008,7 @@ import "./auth.js";
         var r = refuerzoDe(k, area);
         return { v: String(k), t: "N.º " + k + (alumno(k).perfil.refuerzo ? " (perfil: refuerzo)" : "") + (r && r.activo === false ? " (estuvo)" : "") };
       })), "");
+    var msgTodos = h("p", { class: "nota-pie", role: "status" });
     var sinArea = activos().filter(function (k) { return alumno(k).perfil.refuerzo && !refuerzoDe(k, "lengua") && !refuerzoDe(k, "mates"); });
     var colA = h("section", { class: "col ref-col-a" }, [
       h("h3", { text: "Alumnado en el programa" }),
@@ -2028,7 +2029,11 @@ import "./auth.js";
       sinArea.length ? h("p", { class: "aviso ref-aviso", text: "Con «Programa de refuerzo» en el perfil pero sin área asignada aquí: n.º " + sinArea.join(", ") + "." }) : null,
       lista.length ? h("div", { class: "ref-todos" }, [
         h("p", { class: "nota-pie", text: "Todo el alumnado del programa de " + nombreArea(area) + ":" }),
-        h("button", { type: "button", class: "btn", text: "⬇ PDF de todos", onclick: function () { descargarRefuerzo(area, lista, "seguimiento-refuerzo-" + area + "-todos", msg); } }),
+        h("div", { class: "ref-anadir-fila" }, [
+          h("button", { type: "button", class: "btn", text: "⬇ Word", title: "Un documento con todos, una hoja por alumno, para escribir los nombres", onclick: function () { descargarWordRefuerzo(area, lista, "seguimiento-refuerzo-" + area + "-todos", msgTodos); } }),
+          h("button", { type: "button", class: "btn", text: "⬇ PDF", onclick: function () { descargarRefuerzo(area, lista, "seguimiento-refuerzo-" + area + "-todos", msgTodos); } }),
+        ]),
+        msgTodos,
       ]) : null,
     ]);
 
@@ -2174,7 +2179,8 @@ import "./auth.js";
     var colC = h("section", { class: "col ref-col-c" }, [
       h("div", { class: "fila-titulo" }, [h("h3", { text: "Decisión trimestral" })]),
       h("div", { class: "acciones ref-acciones" }, [
-        h("button", { type: "button", class: "btn btn-primario", text: "⬇ PDF", onclick: function () { descargarRefuerzo(area, [n], "seguimiento-refuerzo-" + area + "-n" + n, msg); } }),
+        h("button", { type: "button", class: "btn btn-primario", text: "⬇ Word", title: "Documento editable: podrás escribir el nombre del alumno/a", onclick: function () { descargarWordRefuerzo(area, [n], "seguimiento-refuerzo-" + area + "-n" + n, msg); } }),
+        h("button", { type: "button", class: "btn", text: "⬇ PDF", onclick: function () { descargarRefuerzo(area, [n], "seguimiento-refuerzo-" + area + "-n" + n, msg); } }),
         h("button", { type: "button", class: "btn", text: "🖨 Imprimir", onclick: function () { imprimirRefuerzo(area, [n]); } }),
         h("button", { type: "button", class: "btn btn-fantasma", text: "Quitar del programa", title: "Deja de aparecer en la lista; sus datos se conservan si vuelve a entrar.", onclick: function () {
           if (!confirm("¿Quitar al n.º " + n + " del programa de " + nombreArea(area) + "? Sus marcas se conservan si vuelve a entrar.")) return;
@@ -2253,6 +2259,144 @@ import "./auth.js";
         h("p", { class: "ref-pdf-firma", text: "Fdo.:" }),
       ]);
     }));
+  }
+  // Word (.docx) editable, con el mismo contenido que el PDF y la casilla
+  // ALUMNO/A libre para escribir el nombre a mano en el ordenador.
+  // La librería «docx» se carga del CDN solo al pedir el Word.
+  var DOCX_URL = "https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js";
+  var cargaDocx = null;
+  function cargarDocx() {
+    if (window.docx && window.docx.Document) return Promise.resolve(window.docx);
+    if (!cargaDocx) {
+      cargaDocx = new Promise(function (ok, mal) {
+        var sc = document.createElement("script");
+        sc.src = DOCX_URL;
+        sc.onload = function () { window.docx && window.docx.Document ? ok(window.docx) : mal(new Error("docx")); };
+        sc.onerror = function () { cargaDocx = null; mal(new Error("No se ha podido cargar el generador de Word")); };
+        document.head.appendChild(sc);
+      });
+    }
+    return cargaDocx;
+  }
+  function wordRefuerzo(D, area, ns) {
+    var P = CE_REFUERZO[area];
+    var FUENTE = "Calibri";
+    var B = { style: D.BorderStyle.SINGLE, size: 4, color: "000000" };
+    var BORDES = { top: B, bottom: B, left: B, right: B };
+    var GRIS = { type: D.ShadingType.CLEAR, color: "auto", fill: "D9D9D9" };
+    var GRIS_CLARO = { type: D.ShadingType.CLEAR, color: "auto", fill: "F0F0F0" };
+    function txt(t, o) {
+      o = o || {};
+      return new D.TextRun({ text: t, bold: !!o.b, size: o.size || 19, font: FUENTE, color: o.color, italics: !!o.i });
+    }
+    function par(hijos, o) {
+      o = o || {};
+      return new D.Paragraph({ children: hijos, alignment: o.al || D.AlignmentType.LEFT, spacing: { before: o.antes || 0, after: o.despues || 0 }, pageBreakBefore: !!o.salto, keepNext: !!o.keepNext });
+    }
+    function celda(contenido, o) {
+      o = o || {};
+      var hijos = Array.isArray(contenido) ? contenido : [par([txt(contenido == null ? "" : String(contenido), o)], { al: o.al })];
+      return new D.TableCell({
+        children: hijos, columnSpan: o.span, verticalMerge: o.vm, shading: o.sh, borders: BORDES,
+        width: o.w ? { size: o.w, type: D.WidthType.DXA } : undefined,
+        verticalAlign: o.va || D.VerticalAlign.CENTER,
+        margins: { top: 30, bottom: 30, left: 70, right: 70 },
+      });
+    }
+    var C = D.AlignmentType.CENTER;
+    var ANCHO = 10466; // A4 con márgenes de 1,5 cm, en twips
+    var hijosDoc = [];
+    ns.forEach(function (n, idx) {
+      var R = refuerzoDe(n, area) || { v: {}, decision: {}, obs: {} };
+      hijosDoc.push(par([txt("SEGUIMIENTO DEL PROGRAMA DE REFUERZO TRIMESTRAL", { b: true, size: 28 })], { al: C, salto: idx > 0, despues: 40 }));
+      hijosDoc.push(par([txt(P.titulo.toUpperCase() + " · " + P.area.toUpperCase(), { b: true, size: 20 })], { al: C, despues: 120 }));
+      var w1 = 3600, w2 = 2633, w3 = 1600, w4 = 2633;
+      function filaCab(etq, valor, etq2, valor2) {
+        if (etq2) return new D.TableRow({ children: [celda(etq, { b: true, sh: GRIS_CLARO, w: w1 }), celda(valor, { w: w2 }), celda(etq2, { b: true, sh: GRIS_CLARO, w: w3 }), celda(valor2, { w: w4 })] });
+        return new D.TableRow({ children: [celda(etq, { b: true, sh: GRIS_CLARO, w: w1 }), Array.isArray(valor) ? new D.TableCell({ children: valor, columnSpan: 3, borders: BORDES, verticalAlign: D.VerticalAlign.CENTER, margins: { top: 30, bottom: 30, left: 70, right: 70 } }) : celda(valor, { span: 3 })] });
+      }
+      hijosDoc.push(new D.Table({
+        width: { size: ANCHO, type: D.WidthType.DXA }, columnWidths: [w1, w2, w3, w4],
+        rows: [
+          // El nombre se escribe delante de la referencia gris del número.
+          filaCab("ALUMNO/A:", [par([txt(""), txt("        (n.º " + n + " de la lista)", { color: "808080", i: true, size: 16 })])]),
+          filaCab("CURSO:", S.grupo || "5.º", "CICLO:", "Tercero"),
+          filaCab("MAESTRO/A RESPONSABLE:", R.maestro || ""),
+          filaCab("NIVEL DE COMPETENCIA (último curso aprobado):", R.nivel || ""),
+          filaCab("ÁREA:", P.area.toUpperCase()),
+          filaCab("FECHA DE INICIO DEL PROGRAMA:", fechaDMA(R.inicio), "FECHA SUPERACIÓN:", fechaDMA(R.superacion)),
+        ],
+      }));
+      hijosDoc.push(par([txt("DESCRIPCIÓN DEL PLAN A SEGUIR", { b: true, size: 22 })], { antes: 140, despues: 60, keepNext: true }));
+      hijosDoc.push(par([txt("1. Evaluación del programa:", { b: true, size: 20 })], { despues: 60, keepNext: true }));
+      var wB = 1500, wX = 340, wI = ANCHO - wB - 9 * wX;
+      var anchos = [wB, wI].concat([0, 1, 2, 3, 4, 5, 6, 7, 8].map(function () { return wX; }));
+      var filas = [
+        new D.TableRow({ tableHeader: true, children: [celda("BLOQUE", { b: true, sh: GRIS, al: C, vm: D.VerticalMergeType.RESTART, w: wB }), celda("5.º EP", { b: true, sh: GRIS, al: C, vm: D.VerticalMergeType.RESTART, w: wI })]
+          .concat([1, 2, 3].map(function (t) { return celda(t + ".º TRIM.", { b: true, sh: GRIS, al: C, span: 3, size: 16 }); })) }),
+        new D.TableRow({ tableHeader: true, children: [celda("", { sh: GRIS, vm: D.VerticalMergeType.CONTINUE, w: wB }), celda("", { sh: GRIS, vm: D.VerticalMergeType.CONTINUE, w: wI })]
+          .concat([1, 2, 3].reduce(function (a) { return a.concat(VALORES_REF.map(function (vr) { return celda(vr.v, { b: true, sh: GRIS, al: C, w: wX, size: 16 }); })); }, [])) }),
+      ];
+      P.bloques.forEach(function (bl) {
+        bl.items.forEach(function (it, i) {
+          var cel = [
+            celda(i === 0 ? bl.bloque : "", { b: true, al: C, size: 16, w: wB, vm: i === 0 ? D.VerticalMergeType.RESTART : D.VerticalMergeType.CONTINUE }),
+            celda(it.t, { size: 17, w: wI }),
+          ];
+          [1, 2, 3].forEach(function (t) {
+            VALORES_REF.forEach(function (vr) {
+              var on = R.v[it.id] && R.v[it.id][t] === vr.v;
+              cel.push(celda(on ? "X" : "", { b: true, al: C, w: wX, sh: on ? GRIS_CLARO : undefined }));
+            });
+          });
+          filas.push(new D.TableRow({ cantSplit: true, children: cel }));
+        });
+      });
+      hijosDoc.push(new D.Table({ width: { size: ANCHO, type: D.WidthType.DXA }, columnWidths: anchos, rows: filas }));
+      hijosDoc.push(par([txt("I  Iniciado      P  En proceso      C  Conseguido", { b: true, size: 18 })], { antes: 40, despues: 100 }));
+      hijosDoc.push(par([txt("2. Decisión trimestral:", { b: true, size: 20 })], { despues: 60, keepNext: true }));
+      var wd = [1000, 1700, 1500, 1800, ANCHO - 6000];
+      hijosDoc.push(new D.Table({
+        width: { size: ANCHO, type: D.WidthType.DXA }, columnWidths: wd,
+        rows: [new D.TableRow({ tableHeader: true, children: ["Trimestre", "Valoración", "Continúa en el programa", "Sale: ha superado los objetivos", "Observaciones"].map(function (x, j) { return celda(x, { b: true, sh: GRIS, al: C, size: 17, w: wd[j] }); }) })]
+          .concat([1, 2, 3].map(function (t) {
+            var c = recuentoRef(area, R, t);
+            return new D.TableRow({ cantSplit: true, height: { value: 420, rule: D.HeightRule.ATLEAST }, children: [
+              celda(t + ".º", { al: C, w: wd[0] }),
+              celda(c.I + c.P + c.C ? c.C + " C · " + c.P + " P · " + c.I + " I" : "", { al: C, size: 17, w: wd[1] }),
+              celda(R.decision[t] === "continua" ? "X" : "", { b: true, al: C, w: wd[2] }),
+              celda(R.decision[t] === "sale" ? "X" : "", { b: true, al: C, w: wd[3] }),
+              celda(R.obs[t] || "", { size: 17, w: wd[4], va: D.VerticalAlign.TOP }),
+            ] });
+          })),
+      }));
+      hijosDoc.push(par([txt("En La Cañada, a " + new Date().toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }) + ".")], { antes: 160 }));
+      hijosDoc.push(par([txt("Fdo.:")], { antes: 200 }));
+    });
+    return new D.Document({
+      creator: "Cuaderno de evaluación",
+      title: "Seguimiento del programa de refuerzo trimestral",
+      styles: { default: { document: { run: { font: FUENTE, size: 19 } } } },
+      sections: [{
+        properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 720, bottom: 720, left: 720, right: 720 } } },
+        children: hijosDoc,
+      }],
+    });
+  }
+  async function descargarWordRefuerzo(area, ns, nombre, msg) {
+    guardarYa();
+    msg.textContent = "Preparando el Word…";
+    try {
+      var D = await cargarDocx();
+      var blob = await D.Packer.toBlob(wordRefuerzo(D, area, ns));
+      var a = h("a", { href: URL.createObjectURL(blob), download: nombre + ".docx" });
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      msg.textContent = "Word descargado: escribe el nombre en la casilla ALUMNO/A.";
+    } catch (er) {
+      msg.textContent = "No se ha podido generar el Word (" + (er.message || er) + "). Comprueba la conexión y vuelve a intentarlo.";
+    }
   }
   async function descargarRefuerzo(area, ns, nombre, msg) {
     guardarYa();
