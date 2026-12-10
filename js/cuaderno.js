@@ -835,9 +835,48 @@ import "./auth.js";
     }
   }
 
+  // Casillas del programa de refuerzo por área: lo marcado aparece en la
+  // pestaña Refuerzo para su seguimiento trimestral (y al revés).
+  function cajaProgramaRefuerzo(n) {
+    var hoy = new Date().toISOString().slice(0, 10);
+    var marcadas = CE_AREAS.filter(function (a) { var r = refuerzoDe(n, a.id); return r && r.activo !== false; });
+    return h("fieldset", { class: "ref-medidas" }, [
+      h("legend", { text: "Programa de refuerzo" }),
+    ].concat(CE_AREAS.map(function (a) {
+      var r = refuerzoDe(n, a.id);
+      var activo = !!r && r.activo !== false;
+      var ut = activo ? ultimoTrimRef(r) : 0;
+      var sale = ut && r.decision[ut] === "sale";
+      return h("div", { class: "ref-medidas-fila" }, [
+        h("label", { class: "check" }, [h("input", {
+          type: "checkbox", checked: activo,
+          onchange: function (e) {
+            if (e.target.checked) {
+              var rr = refuerzoDe(n, a.id, true);
+              rr.activo = true;
+              if (!rr.inicio) rr.inicio = hoy;
+              alumno(n).perfil.refuerzo = true;
+              (S.medidas[n] = S.medidas[n] || []).push({ fecha: hoy, area: a.id, medida: "Entra en el programa de refuerzo", resultado: "" });
+            } else {
+              if (!confirm("¿Sacar al n.º " + n + " del programa de refuerzo de " + a.label + "? Su seguimiento se conserva si vuelve a entrar.")) { e.target.checked = true; return; }
+              refuerzoDe(n, a.id).activo = false;
+              var quedan = CE_AREAS.some(function (o) { var x = refuerzoDe(n, o.id); return o.id !== a.id && x && x.activo !== false; });
+              if (!quedan) alumno(n).perfil.refuerzo = false;
+              (S.medidas[n] = S.medidas[n] || []).push({ fecha: hoy, area: a.id, medida: "Deja el programa de refuerzo", resultado: sale ? "Objetivos superados" : "" });
+            }
+            guardar(n); pintar();
+          },
+        }), " " + a.label]),
+        activo ? h("button", { type: "button", class: "btn-enlace", text: sale ? "✓ salió en el " + ut + ".º trim. · ver" : "Seguimiento trimestral →",
+          onclick: function () { UI.refArea = a.id; UI.refAlumno = n; irA("refuerzo"); } }) : null,
+      ]);
+    })).concat([h("p", { class: "nota-pie", text: marcadas.length ? "Aparece en la pestaña Refuerzo para su valoración trimestral." : "Márcalo para que aparezca en la pestaña Refuerzo." })]));
+  }
+
   function panelMedidas(n) {
     var lista = (S.medidas[n] = S.medidas[n] || []);
     var caja = h("div", { class: "medidas" }, [
+      cajaProgramaRefuerzo(n),
       h("p", { class: "nota-pie", text: "Refuerzo, material adaptado, tutoría con la familia… y si funcionó." }),
     ]);
     var fF = h("input", { type: "date", class: "campo", value: new Date().toISOString().slice(0, 10), "aria-label": "Fecha" });
@@ -2022,6 +2061,7 @@ import "./auth.js";
           r.activo = true;
           if (!r.inicio) r.inicio = hoyISO();
           alumno(k).perfil.refuerzo = true;
+          (S.medidas[k] = S.medidas[k] || []).push({ fecha: hoyISO(), area: area, medida: "Entra en el programa de refuerzo", resultado: "" });
           UI.refAlumno = k;
           guardar(k); pintar();
         } })]),
@@ -2184,7 +2224,11 @@ import "./auth.js";
         h("button", { type: "button", class: "btn", text: "🖨 Imprimir", onclick: function () { imprimirRefuerzo(area, [n]); } }),
         h("button", { type: "button", class: "btn btn-fantasma", text: "Quitar del programa", title: "Deja de aparecer en la lista; sus datos se conservan si vuelve a entrar.", onclick: function () {
           if (!confirm("¿Quitar al n.º " + n + " del programa de " + nombreArea(area) + "? Sus marcas se conservan si vuelve a entrar.")) return;
-          R.activo = false; guardar(n); UI.refAlumno = null; pintar();
+          var utq = ultimoTrimRef(R);
+          R.activo = false;
+          if (!CE_AREAS.some(function (o) { var x = refuerzoDe(n, o.id); return x && x.activo !== false; })) alumno(n).perfil.refuerzo = false;
+          (S.medidas[n] = S.medidas[n] || []).push({ fecha: hoyISO(), area: area, medida: "Deja el programa de refuerzo", resultado: utq && R.decision[utq] === "sale" ? "Objetivos superados" : "" });
+          guardar(n); UI.refAlumno = null; pintar();
         } }),
         msg,
       ]),
