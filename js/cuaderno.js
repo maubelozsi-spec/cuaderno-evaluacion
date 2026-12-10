@@ -72,7 +72,7 @@ import "./auth.js";
 
   // Cada cuenta empieza con su cuaderno vacío.
   function estadoInicial() {
-    return { version: 1, grupo: "", alumnos: {}, registros: {}, plantillas: {}, medidas: {}, tutoria: {}, seneca: {}, tareas: [], practica: {}, plastica: null, ultimaCopia: null };
+    return { version: 1, grupo: "", alumnos: {}, registros: {}, plantillas: {}, medidas: {}, tutoria: {}, seneca: {}, tareas: [], practica: {}, plastica: null, lectura: null, ultimaCopia: null };
   }
   var GRUPO_ORIGINAL = "5.º C · 2026-27";
 
@@ -112,6 +112,7 @@ import "./auth.js";
       s.tareas = m.tareas || [];
       s.practica = m.practica || {};
       s.plastica = m.plastica || null;
+      s.lectura = m.lectura || null;
       if (m.numAlumnos) s.numAlumnos = m.numAlumnos;
     }
     res[1].forEach(function (d) {
@@ -164,7 +165,7 @@ import "./auth.js";
     pendientes = {};
     var lote = writeBatch(db);
     claves.forEach(function (k) {
-      if (k === "meta") lote.set(base(), { grupo: S.grupo || "", numAlumnos: nAlumnos(), plantillas: S.plantillas, seneca: S.seneca || {}, tareas: S.tareas || [], practica: S.practica || {}, plastica: S.plastica || null, ultimaCopia: S.ultimaCopia || null, actualizado: serverTimestamp() });
+      if (k === "meta") lote.set(base(), { grupo: S.grupo || "", numAlumnos: nAlumnos(), plantillas: S.plantillas, seneca: S.seneca || {}, tareas: S.tareas || [], practica: S.practica || {}, plastica: S.plastica || null, lectura: S.lectura || null, ultimaCopia: S.ultimaCopia || null, actualizado: serverTimestamp() });
       else lote.set(doc(base(), "alumnos", k), docAlumno(k));
     });
     guardando = true;
@@ -436,11 +437,11 @@ import "./auth.js";
   };
   try {
     var u = JSON.parse(localStorage.getItem(CLAVE + "_ui") || "null");
-    if (u) ["vista", "alumno", "area", "grupoArea", "grupoPrueba", "sda", "panelDer"].forEach(function (k) { if (u[k] !== undefined) UI[k] = u[k]; });
+    if (u) ["vista", "alumno", "area", "grupoArea", "lecToma", "grupoPrueba", "sda", "panelDer"].forEach(function (k) { if (u[k] !== undefined) UI[k] = u[k]; });
   } catch (e) { /* preferencias de vista: opcionales */ }
   function recordarUI() {
     try {
-      localStorage.setItem(CLAVE + "_ui", JSON.stringify({ vista: UI.vista, alumno: UI.alumno, area: UI.area, grupoArea: UI.grupoArea, grupoPrueba: UI.grupoPrueba, sda: UI.sda, panelDer: UI.panelDer }));
+      localStorage.setItem(CLAVE + "_ui", JSON.stringify({ vista: UI.vista, alumno: UI.alumno, area: UI.area, grupoArea: UI.grupoArea, lecToma: UI.lecToma, grupoPrueba: UI.grupoPrueba, sda: UI.sda, panelDer: UI.panelDer }));
     } catch (e) { /* sin importancia */ }
   }
 
@@ -635,6 +636,7 @@ import "./auth.js";
       { id: "avance", t: "Avance" },
       { id: "ejes", t: "Ejes" },
       { id: "criterios", t: "Criterios" },
+      { id: "lectura", t: "Lectura" },
       { id: "medidas", t: "Medidas" + ((S.medidas[n] || []).length ? " (" + S.medidas[n].length + ")" : "") },
       { id: "tutoria", t: "Tutoría" + ((S.tutoria[n] || []).length ? " (" + S.tutoria[n].length + ")" : "") },
     ];
@@ -663,6 +665,8 @@ import "./auth.js";
       } else if (panelSel === "criterios") {
         cuerpoDer.appendChild(h("p", { class: "nota-pie", text: nombreArea(area) + (alumno(n).perfil["acs_" + area] ? " · criterios de " + CE_CRITERIOS_ACS.nivel + " (ACS)" : " · criterios de 5.º") + ": % de lo marcado que controla. Evidencia para calificar, no la calificación." }));
         cuerpoDer.appendChild(tablaCriterios(n, area));
+      } else if (panelSel === "lectura") {
+        cuerpoDer.appendChild(panelLecturaAlumno(n));
       } else if (panelSel === "tutoria") {
         cuerpoDer.appendChild(panelTutoria(n));
       } else {
@@ -1085,6 +1089,7 @@ import "./auth.js";
 
   function selectAreaGrupo(area) {
     var l = CE_AREAS.map(function (a) { return { v: a.id, t: a.label }; });
+    l.splice(1, 0, { v: "lectura", t: "Lengua · lectura" });
     if (grupoPlasticaEnlazado()) l.push({ v: "plastica", t: "Plástica" });
     return opciones(h("select", { class: "campo", onchange: function (e) { UI.grupoArea = e.target.value; recordarUI(); pintar(); } }), l, area);
   }
@@ -1093,6 +1098,7 @@ import "./auth.js";
     var area = UI.grupoArea;
     var lista = activos();
     main.classList.add("vista-fija");
+    if (area === "lectura") { vistaGrupoLectura(lista); return; }
     if (area === "plastica") {
       if (grupoPlasticaEnlazado()) { vistaGrupoPlastica(lista); return; }
       area = UI.grupoArea = "lengua";
@@ -1461,6 +1467,278 @@ import "./auth.js";
       h("div", { class: "col-scroll" }, lis.length ? lis : [h("p", { class: "vacio", text: "Aún no hay trabajos." })]),
     ]);
     main.appendChild(h("div", { class: "ficha-2col" }, [izq, dcha]));
+  }
+
+  // ================= Competencia lectora (Lengua) =================
+  // Cuatro tomas al año (evaluación inicial y final de cada trimestre).
+  // Por toma: PPM (palabras correctas por minuto = A − B), errores,
+  // prosodia (1-4) y comprensión (/10). Se guarda en el documento
+  // «meta» (una sola escritura agrupada, como el resto).
+  var TOMAS_LECTURA = [
+    { id: "ini", t: "Ev. inicial (sept.)", c: "Inicial" },
+    { id: "t1", t: "1.er trimestre", c: "1.er T" },
+    { id: "t2", t: "2.º trimestre", c: "2.º T" },
+    { id: "t3", t: "3.er trimestre", c: "3.er T" },
+  ];
+  var BANDAS_LECTURA = [
+    { clase: "nota-sus", label: "Requiere intervención", rango: "≤ 103" },
+    { clase: "nota-b", label: "En proceso", rango: "104 – 135" },
+    { clase: "nota-n", label: "Adecuada", rango: "136 – 149" },
+    { clase: "nota-sb", label: "Óptima", rango: "≥ 150" },
+  ];
+  function lectura() {
+    if (!S.lectura || !S.lectura.datos) {
+      S.lectura = { textos: {}, datos: {} };
+      if (S.grupo === GRUPO_ORIGINAL && typeof CE_LECTURA_INICIAL !== "undefined") {
+        Object.keys(CE_LECTURA_INICIAL).forEach(function (k) {
+          S.lectura.datos[k] = { ini: { ppm: String(CE_LECTURA_INICIAL[k]) } };
+        });
+      }
+      guardar("meta");
+    }
+    S.lectura.textos = S.lectura.textos || {};
+    return S.lectura;
+  }
+  function tomaLectura(n, id) {
+    var d = lectura().datos[String(n)];
+    return (d && d[id]) || {};
+  }
+  function bandaLectura(ppm) {
+    if (ppm === null || ppm === undefined) return null;
+    return ppm >= 150 ? BANDAS_LECTURA[3] : ppm >= 136 ? BANDAS_LECTURA[2] : ppm >= 104 ? BANDAS_LECTURA[1] : BANDAS_LECTURA[0];
+  }
+  // Exactitud = (A − B) / A × 100, con A = PPM + errores.
+  function exactitudLectura(r) {
+    var p = num(r.ppm), e = num(r.err);
+    if (p === null || e === null || p + e <= 0) return null;
+    return p / (p + e) * 100;
+  }
+  // Variación de PPM entre la evaluación inicial y la última toma con dato.
+  function deltaLectura(n) {
+    var ini = num(tomaLectura(n, "ini").ppm);
+    if (ini === null) return null;
+    for (var i = TOMAS_LECTURA.length - 1; i > 0; i--) {
+      var x = num(tomaLectura(n, TOMAS_LECTURA[i].id).ppm);
+      if (x !== null) return { valor: x - ini, hasta: TOMAS_LECTURA[i] };
+    }
+    return null;
+  }
+  function verDelta(d) {
+    if (!d) return "";
+    return (d.valor > 0 ? "+" : d.valor < 0 ? "−" : "") + fmt(Math.abs(d.valor));
+  }
+  function leyendaLectura() {
+    return h("div", { class: "leyenda-notas" }, BANDAS_LECTURA.slice().reverse().map(function (b) {
+      return h("span", { class: "ley-nota " + b.clase, text: b.label + " " + b.rango });
+    }));
+  }
+  var CAMPOS_LECTURA = [
+    { k: "ppm", t: "PPM", min: 0, max: 400, paso: "1", ayuda: "Palabras correctas por minuto (A − B)" },
+    { k: "err", t: "Err", min: 0, max: 99, paso: "1", ayuda: "Número de errores en el minuto" },
+    { k: "pro", t: "Pro", min: 1, max: 4, paso: "1", ayuda: "Prosodia, rúbrica de 1 a 4" },
+    { k: "com", t: "Com", min: 0, max: 10, paso: "0.25", ayuda: "Comprensión sobre 10" },
+  ];
+  function claseCampoLectura(k, r) {
+    var v = num(r[k]);
+    if (v === null) return "";
+    if (k === "ppm") return bandaLectura(v).clase;
+    if (k === "err") { var ex = exactitudLectura(r); return ex !== null && ex < 95 ? "nota-sus" : ""; }
+    if (k === "pro") return v <= 1 ? "nota-sus" : v === 2 ? "nota-b" : v === 3 ? "nota-n" : "nota-sb";
+    return nivelNota(v);
+  }
+
+  function vistaGrupoLectura(lista) {
+    var L = lectura();
+    var tomaSel = UI.lecToma || "ini";
+    var tabla = h("table", { class: "tabla-plastica tabla-lectura" });
+    var c1 = h("tr", {}, [h("th", { rowspan: "2", class: "pl-num", text: "N.º" })]);
+    var c2 = h("tr");
+    TOMAS_LECTURA.forEach(function (tm) {
+      c1.appendChild(h("th", { colspan: "4", class: "th-trim", text: tm.t }));
+      CAMPOS_LECTURA.forEach(function (c) { c2.appendChild(h("th", { title: c.ayuda, text: c.t })); });
+    });
+    c1.appendChild(h("th", { rowspan: "2", title: "Diferencia de PPM entre la evaluación inicial y la última toma con dato. Menos de 10 PPM está dentro del margen de error de la prueba.", text: "Δ PPM" }));
+    tabla.appendChild(h("thead", {}, [c1, c2]));
+    var tb = h("tbody");
+    var celdasDelta = {};
+    var pie = {};
+    function pintarPie() {
+      TOMAS_LECTURA.forEach(function (tm) {
+        CAMPOS_LECTURA.forEach(function (c) {
+          var vals = lista.map(function (n) { return num(tomaLectura(n, tm.id)[c.k]); });
+          var m = media(vals);
+          var td = pie[tm.id + c.k];
+          td.textContent = m === null ? "" : fmt(c.k === "com" ? m : Math.round(m * 10) / 10);
+          td.className = m === null ? "" : (c.k === "ppm" ? bandaLectura(m).clase : c.k === "com" ? nivelNota(m) : "");
+        });
+      });
+    }
+    function pintarDelta(n) {
+      var d = deltaLectura(n);
+      var td = celdasDelta[n];
+      td.textContent = verDelta(d);
+      td.className = "lec-delta" + (d && Math.abs(d.valor) < 10 ? " lec-delta-margen" : d && d.valor < 0 ? " lec-delta-baja" : "");
+      td.title = d ? "Inicial → " + d.hasta.t + (Math.abs(d.valor) < 10 ? " · menos de 10 PPM: no es progreso ni retroceso (margen de error)" : "") : "";
+    }
+    lista.forEach(function (n) {
+      var fila = h("tr", {}, [h("th", { class: "pl-num" }, [h("button", {
+        type: "button", class: "btn-num", text: String(n), title: "Abrir la ficha del n.º " + n,
+        onclick: function () { UI.alumno = n; UI.area = "lengua"; UI.panelDer = "lectura"; irA("individual"); },
+      })])]);
+      TOMAS_LECTURA.forEach(function (tm) {
+        var inputs = {};
+        CAMPOS_LECTURA.forEach(function (c) {
+          var r = tomaLectura(n, tm.id);
+          var inp = h("input", {
+            type: "number", inputmode: c.k === "com" ? "decimal" : "numeric", min: String(c.min), max: String(c.max), step: c.paso,
+            class: "pl-celda lec-celda " + claseCampoLectura(c.k, r), value: r[c.k] || "",
+            "aria-label": "N.º " + n + " · " + tm.t + " · " + c.ayuda,
+            oninput: function (e) {
+              var v = e.target.value.trim();
+              var d = L.datos[String(n)] = L.datos[String(n)] || {};
+              var o = d[tm.id] = d[tm.id] || {};
+              if (v === "" || !e.target.checkValidity()) delete o[c.k]; else o[c.k] = v;
+              if (!Object.keys(o).length) delete d[tm.id];
+              var rr = tomaLectura(n, tm.id);
+              Object.keys(inputs).forEach(function (k) { inputs[k].className = "pl-celda lec-celda " + claseCampoLectura(k, rr); });
+              pintarDelta(n); pintarPie(); pintarDcha();
+              guardar("meta");
+            },
+          });
+          inputs[c.k] = inp;
+          fila.appendChild(h("td", { class: c.k === "ppm" ? "lec-borde" : "" }, [inp]));
+        });
+      });
+      celdasDelta[n] = h("td");
+      fila.appendChild(celdasDelta[n]);
+      tb.appendChild(fila);
+    });
+    tabla.appendChild(tb);
+    var filaPie = h("tr", { class: "fila-media" }, [h("th", { text: "Media" })]);
+    TOMAS_LECTURA.forEach(function (tm) { CAMPOS_LECTURA.forEach(function (c) { pie[tm.id + c.k] = h("td"); filaPie.appendChild(pie[tm.id + c.k]); }); });
+    filaPie.appendChild(h("td"));
+    tabla.appendChild(h("tfoot", {}, [filaPie]));
+    lista.forEach(pintarDelta);
+    pintarPie();
+
+    var textos = h("div", { class: "lec-textos" }, TOMAS_LECTURA.map(function (tm) {
+      return h("label", { class: "lec-texto" }, [h("span", { text: "Texto " + tm.c + ":" }), h("input", {
+        type: "text", class: "campo", maxlength: "60", placeholder: "p. ej. EST-1 · El niño que perdió la carrera", value: L.textos[tm.id] || "",
+        oninput: function (e) { L.textos[tm.id] = e.target.value; guardar("meta"); },
+      })]);
+    }));
+    var izq = h("section", { class: "col col-grupo" }, [
+      h("div", { class: "fila-titulo" }, [h("h2", { text: "Competencia lectora" }), leyendaLectura(), selectAreaGrupo("lectura")]),
+      textos,
+      h("p", { class: "nota-pie", text: "PPM = palabras correctas/min (A − B) · Err = errores · Pro = prosodia 1-4 · Com = comprensión /10. Err en rojo = exactitud por debajo del 95 %: la PPM deja de ser interpretable. Usa un texto distinto en cada toma, de dificultad equivalente, y anótalo arriba." }),
+      h("div", { class: "col-scroll" }, [tabla]),
+    ]);
+
+    var selToma = opciones(h("select", { class: "campo", onchange: function (e) { UI.lecToma = e.target.value; recordarUI(); pintarDcha(); } }),
+      TOMAS_LECTURA.map(function (tm) { return { v: tm.id, t: tm.t }; }), tomaSel);
+    var cuerpo = h("div", { class: "col-scroll" });
+    function lineaLista(titulo, ns, extra) {
+      return h("p", {}, [h("strong", { text: titulo + ": " }), ns.length ? "n.º " + ns.join(", ") : "—"].concat(extra ? [h("span", { class: "muted", text: " " + extra })] : []));
+    }
+    function pintarDcha() {
+      tomaSel = UI.lecToma || "ini";
+      vaciar(cuerpo);
+      var porBanda = BANDAS_LECTURA.map(function () { return []; });
+      var sinDato = [], exact = [], pros = [], comp = [], ppms = [];
+      lista.forEach(function (n) {
+        var r = tomaLectura(n, tomaSel);
+        var p = num(r.ppm);
+        if (p === null) { sinDato.push(n); } else { ppms.push(p); porBanda[BANDAS_LECTURA.indexOf(bandaLectura(p))].push(n); }
+        var ex = exactitudLectura(r);
+        if (ex !== null && ex < 95) exact.push(n + " (" + fmt(Math.round(ex * 10) / 10) + " %)");
+        var pr = num(r.pro); if (pr !== null && pr <= 2) pros.push(n);
+        var cm = num(r.com); if (cm !== null && cm < 5) comp.push(n);
+      });
+      var m = media(ppms);
+      cuerpo.appendChild(h("div", { class: "pl-res-trabajo" }, [
+        h("div", { class: "pl-res-cab" }, [h("strong", { text: TOMAS_LECTURA.filter(function (tm) { return tm.id === tomaSel; })[0].t }),
+          h("span", { class: "pill " + (m === null ? "pill-vacia" : bandaLectura(m).clase), text: m === null ? "Sin datos" : "Media " + fmt(Math.round(m)) + " PPM" })]),
+        L.textos[tomaSel] ? h("p", { class: "nota-pie", text: "Texto: " + L.textos[tomaSel] }) : null,
+      ].concat(BANDAS_LECTURA.slice().reverse().map(function (b) {
+        var ns = porBanda[BANDAS_LECTURA.indexOf(b)];
+        return h("p", {}, [h("span", { class: "pill " + b.clase, text: b.label + " · " + ns.length }), " ", ns.length ? "n.º " + ns.join(", ") : ""]);
+      })).concat([
+        lineaLista("Sin dato", sinDato),
+        lineaLista("Exactitud < 95 %", exact, "(valorar decodificación antes que velocidad)"),
+        lineaLista("Prosodia 1-2", pros),
+        lineaLista("Comprensión < 5", comp),
+      ])));
+      // Progreso desde la evaluación inicial.
+      var mejora = [], margen = [], baja = [];
+      lista.forEach(function (n) {
+        var d = deltaLectura(n);
+        if (!d) return;
+        if (Math.abs(d.valor) < 10) margen.push(n); else if (d.valor > 0) mejora.push(n + " (" + verDelta(d) + ")"); else baja.push(n + " (" + verDelta(d) + ")");
+      });
+      if (mejora.length || margen.length || baja.length) {
+        cuerpo.appendChild(h("div", { class: "pl-res-trabajo" }, [
+          h("div", { class: "pl-res-cab" }, [h("strong", { text: "Desde la evaluación inicial" })]),
+          lineaLista("Mejoran ≥ 10 PPM", mejora),
+          lineaLista("Sin cambio apreciable (< 10 PPM)", margen),
+          lineaLista("Bajan ≥ 10 PPM", baja),
+          h("p", { class: "nota-pie", text: "Menos de 10 PPM entre dos tomas es el margen de error de la prueba, no progreso ni retroceso." }),
+        ]));
+      }
+      var reqIni = lista.filter(function (n) { var p = num(tomaLectura(n, "ini").ppm); return p !== null && p <= 103; });
+      var reqT1 = lista.filter(function (n) { var p = num(tomaLectura(n, "t1").ppm); return p !== null && p <= 103; });
+      var persiste = reqIni.filter(function (n) { return reqT1.indexOf(n) >= 0; });
+      if (persiste.length) cuerpo.appendChild(h("p", { class: "aviso", text: "Siguen en «requiere intervención» tras el 1.er trimestre: n.º " + persiste.join(", ") + ". El protocolo indica valorar exactitud y decodificación y, si persiste, derivar al equipo de orientación." }));
+    }
+    pintarDcha();
+    var dcha = h("section", { class: "col col-barras" }, [
+      h("div", { class: "fila-titulo" }, [h("h3", { text: "Resumen de la toma" }), selToma]),
+      cuerpo,
+    ]);
+    main.appendChild(h("div", { class: "ficha-2col ficha-lectura" }, [izq, dcha]));
+  }
+
+  function filasLecturaAlumno(n, tomas) {
+    return tomas.map(function (tm) {
+      var r = tomaLectura(n, tm.id);
+      var p = num(r.ppm), ex = exactitudLectura(r), b = bandaLectura(p);
+      if (p === null && num(r.err) === null && num(r.pro) === null && num(r.com) === null) return null;
+      return h("tr", {}, [
+        h("td", { title: lectura().textos[tm.id] ? "Texto: " + lectura().textos[tm.id] : null, text: tm.c }),
+        h("td", { class: "celda-nota " + (b ? b.clase : ""), title: b ? b.label : null, text: p === null ? "—" : fmt(p) }),
+        h("td", { text: r.err ? r.err : "—" }),
+        h("td", { class: ex !== null && ex < 95 ? "celda-nota nota-sus" : "", text: ex === null ? "—" : fmt(Math.round(ex * 10) / 10) + " %" }),
+        h("td", { text: r.pro || "—" }),
+        h("td", { class: "celda-nota " + claseCampoLectura("com", r), text: r.com ? fmt(num(r.com)) : "—" }),
+      ]);
+    }).filter(Boolean);
+  }
+  var CAB_LECTURA = ["Toma", "PPM", "Err", "Exact.", "Pro", "Com"];
+  function panelLecturaAlumno(n) {
+    var filas = filasLecturaAlumno(n, TOMAS_LECTURA);
+    var d = deltaLectura(n);
+    return h("div", {}, [
+      h("p", { class: "nota-pie", text: "Lengua · competencia lectora. Se rellena en Grupo clase → «Lengua · lectura»." }),
+      filas.length ? h("div", { class: "tabla-scroll" }, [h("table", { class: "tabla-simple tabla-res tabla-lec-ficha" }, [
+        h("thead", {}, [h("tr", {}, CAB_LECTURA.map(function (x) { return h("th", { text: x }); }))]),
+        h("tbody", {}, filas),
+      ])]) : h("p", { class: "vacio", text: "Sin datos de lectura." }),
+      filas.length ? leyendaLectura() : null,
+      d ? h("p", {}, [h("strong", { text: "Δ PPM inicial → " + d.hasta.t + ": " }), verDelta(d), Math.abs(d.valor) < 10 ? h("span", { class: "muted", text: " (dentro del margen de error de 10 PPM)" }) : null]) : null,
+      h("button", { type: "button", class: "btn btn-fantasma", text: "Ir al registro del grupo", onclick: function () { UI.grupoArea = "lectura"; irA("grupo"); } }),
+    ]);
+  }
+  // Resumen: tomas hasta el final del periodo elegido (curso = todas).
+  function bloqueLecturaResumen(n, t) {
+    var tomas = t ? TOMAS_LECTURA.slice(0, t + 1) : TOMAS_LECTURA;
+    var filas = filasLecturaAlumno(n, tomas);
+    if (!filas.length) return null;
+    return [
+      h("h4", { text: "Lengua · competencia lectora" }),
+      h("div", { class: "tabla-scroll" }, [h("table", { class: "tabla-simple tabla-res tabla-lec-ficha" }, [
+        h("thead", {}, [h("tr", {}, CAB_LECTURA.map(function (x) { return h("th", { text: x }); }))]),
+        h("tbody", {}, filas),
+      ])]),
+    ];
   }
 
   function vistaPlastica() {
@@ -2348,6 +2626,10 @@ import "./auth.js";
         var flojos = Object.keys(lc).filter(function (c) { return lc[c] < 50 && set[c]; }).sort(ordenCriterio);
         if (flojos.length) bloque.appendChild(h("p", { class: "res-ejes" }, [h("strong", { text: "Criterios" + (ver === "acs" ? " de su ACS (" + CE_CRITERIOS_ACS.nivel + ")" : "") + " por debajo del 50 % de logro: " }), flojos.map(function (c) { return c + " " + set[c].corto + " (" + lc[c] + " %)"; }).join(" · ")]));
       });
+      if (areas.indexOf("lengua") >= 0) {
+        var bl = bloqueLecturaResumen(n, UI.resPeriodo);
+        if (bl) bl.forEach(function (el) { bloque.appendChild(el); });
+      }
       if (conPlastica) {
         var bp = bloquePlasticaResumen(n, UI.resPeriodo);
         if (bp) bp.forEach(function (el) { bloque.appendChild(el); });
@@ -2456,7 +2738,7 @@ import "./auth.js";
   function exportar() {
     S.ultimaCopia = new Date().toISOString();
     guardar("meta");
-    var copia = { version: S.version, exportado: S.ultimaCopia, grupo: S.grupo || "", numAlumnos: nAlumnos(), alumnos: S.alumnos, registros: S.registros, plantillas: S.plantillas, medidas: S.medidas, tutoria: S.tutoria, seneca: S.seneca, tareas: S.tareas, practica: S.practica, plastica: S.plastica, ultimaCopia: S.ultimaCopia };
+    var copia = { version: S.version, exportado: S.ultimaCopia, grupo: S.grupo || "", numAlumnos: nAlumnos(), alumnos: S.alumnos, registros: S.registros, plantillas: S.plantillas, medidas: S.medidas, tutoria: S.tutoria, seneca: S.seneca, tareas: S.tareas, practica: S.practica, plastica: S.plastica, lectura: S.lectura || null, ultimaCopia: S.ultimaCopia };
     var blob = new Blob([JSON.stringify(copia, null, 1)], { type: "application/json" });
     var a = h("a", { href: URL.createObjectURL(blob), download: "cuaderno-evaluacion-" + S.ultimaCopia.slice(0, 10) + ".json" });
     document.body.appendChild(a);
