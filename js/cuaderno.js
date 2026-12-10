@@ -72,7 +72,7 @@ import "./auth.js";
 
   // Cada cuenta empieza con su cuaderno vacío.
   function estadoInicial() {
-    return { version: 1, grupo: "", alumnos: {}, registros: {}, plantillas: {}, medidas: {}, tutoria: {}, seneca: {}, tareas: [], practica: {}, plastica: null, lectura: null, ultimaCopia: null };
+    return { version: 1, grupo: "", alumnos: {}, registros: {}, plantillas: {}, medidas: {}, tutoria: {}, seneca: {}, tareas: [], practica: {}, plastica: null, lectura: null, refuerzo: {}, ultimaCopia: null };
   }
   var GRUPO_ORIGINAL = "5.º C · 2026-27";
 
@@ -85,6 +85,7 @@ import "./auth.js";
     s.seneca = s.seneca || {};
     s.tareas = s.tareas || [];
     s.practica = s.practica || {};
+    s.refuerzo = s.refuerzo || {};
     return s;
   }
 
@@ -121,6 +122,7 @@ import "./auth.js";
       if (x.registros) s.registros[d.id] = x.registros;
       if (x.medidas) s.medidas[d.id] = x.medidas;
       if (x.tutoria) s.tutoria[d.id] = x.tutoria;
+      if (x.refuerzo) s.refuerzo[d.id] = x.refuerzo;
     });
     // Cuadernos creados antes de que hubiera varias cuentas (5.º C): se
     // conservan su nombre de grupo y la ACS de la alumna n.º 17, que hasta
@@ -154,6 +156,7 @@ import "./auth.js";
       registros: S.registros[k] || {},
       medidas: S.medidas[k] || [],
       tutoria: S.tutoria[k] || [],
+      refuerzo: (S.refuerzo || {})[k] || {},
       actualizado: serverTimestamp(),
     };
   }
@@ -466,7 +469,7 @@ import "./auth.js";
     pintarContadorTareas();
     vaciar(main);
     main.classList.remove("vista-fija");
-    var VISTAS = { individual: vistaIndividual, grupo: vistaGrupo, suspensos: vistaSuspensos, contenidos: vistaContenidos, seneca: vistaSeneca, practica: vistaPractica, plastica: vistaPlastica, resumen: vistaResumen, pruebas: vistaPruebas, copia: vistaCopia };
+    var VISTAS = { individual: vistaIndividual, grupo: vistaGrupo, suspensos: vistaSuspensos, contenidos: vistaContenidos, seneca: vistaSeneca, practica: vistaPractica, refuerzo: vistaRefuerzo, plastica: vistaPlastica, resumen: vistaResumen, pruebas: vistaPruebas, copia: vistaCopia };
     if (!VISTAS[UI.vista]) UI.vista = "individual";
     // Si una vista falla, se dice en pantalla en vez de dejarla en blanco.
     try {
@@ -1922,6 +1925,374 @@ import "./auth.js";
     ];
   }
 
+  // ======== Seguimiento del programa de refuerzo trimestral ========
+  // Por alumno y área (Lengua / Matemáticas): datos del programa, valoración
+  // I/P/C de cada contenido en cada trimestre y decisión trimestral
+  // (continúa o sale por haber superado los objetivos). Se guarda en el
+  // documento del alumno (una escritura agrupada por cambio).
+  var VALORES_REF = [
+    { v: "I", t: "Iniciado" },
+    { v: "P", t: "En proceso" },
+    { v: "C", t: "Conseguido" },
+  ];
+  var DECISIONES_REF = {
+    continua: "Continúa en el programa",
+    sale: "Sale del programa: ha superado los objetivos",
+  };
+  function refuerzoDe(n, area, crear) {
+    S.refuerzo = S.refuerzo || {};
+    var k = String(n);
+    if (!S.refuerzo[k]) { if (!crear) return null; S.refuerzo[k] = {}; }
+    if (!S.refuerzo[k][area]) { if (!crear) return null; S.refuerzo[k][area] = { activo: true, v: {}, decision: {}, obs: {} }; }
+    var r = S.refuerzo[k][area];
+    r.v = r.v || {}; r.decision = r.decision || {}; r.obs = r.obs || {};
+    return r;
+  }
+  function enRefuerzo(area) {
+    return activos().filter(function (n) { var r = refuerzoDe(n, area); return r && r.activo !== false; });
+  }
+  function itemsRefuerzo(area) {
+    return CE_REFUERZO[area].bloques.reduce(function (a, b) { return a.concat(b.items); }, []);
+  }
+  function recuentoRef(area, r, t) {
+    var c = { I: 0, P: 0, C: 0, sin: 0 };
+    itemsRefuerzo(area).forEach(function (it) {
+      var v = r && r.v[it.id] && r.v[it.id][t];
+      if (v) c[v]++; else c.sin++;
+    });
+    return c;
+  }
+  function fechaDMA(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+    return m ? m[3] + "/" + m[2] + "/" + m[1] : "";
+  }
+  function hoyISO() { return new Date().toISOString().slice(0, 10); }
+  function ultimoTrimRef(r) {
+    for (var t = 3; t >= 1; t--) if (r && r.decision[t]) return t;
+    return 0;
+  }
+
+  function vistaRefuerzo() {
+    main.classList.add("vista-fija");
+    var area = UI.refArea || "lengua";
+    var lista = enRefuerzo(area);
+    var n = UI.refAlumno && lista.indexOf(UI.refAlumno) >= 0 ? UI.refAlumno : lista[0];
+    var trim = UI.refTrim || 1;
+
+    var areaSeg = h("div", { class: "seg", role: "tablist", "aria-label": "Área" });
+    CE_AREAS.forEach(function (a) {
+      areaSeg.appendChild(h("button", {
+        type: "button", role: "tab", class: "seg-btn" + (area === a.id ? " activo" : ""), "aria-selected": area === a.id ? "true" : "false",
+        text: a.label, onclick: function () { UI.refArea = a.id; pintar(); },
+      }));
+    });
+
+    // Columna izquierda: alumnado del programa.
+    var chips = h("div", { class: "ref-chips" });
+    function pintarChipsRef() {
+      vaciar(chips);
+      lista.forEach(function (k) {
+        var r = refuerzoDe(k, area), ut = ultimoTrimRef(r);
+        var sale = ut && r.decision[ut] === "sale";
+        chips.appendChild(h("button", {
+          type: "button", class: "chip-alumno ref-chip" + (k === n ? " activo" : "") + (sale ? " ref-chip-sale" : ""),
+          title: "N.º " + k + (ut ? " · " + ut + ".º trimestre: " + DECISIONES_REF[r.decision[ut]] : ""),
+          onclick: function () { UI.refAlumno = k; pintar(); },
+        }, [String(k), sale ? h("span", { class: "ref-chip-marca", text: "✓" }) : null]));
+      });
+    }
+    pintarChipsRef();
+    var candidatos = activos().filter(function (k) { return lista.indexOf(k) < 0; });
+    var selNuevo = opciones(h("select", { class: "campo", "aria-label": "Alumno que entra en el programa" }),
+      [{ v: "", t: "N.º…" }].concat(candidatos.map(function (k) {
+        var r = refuerzoDe(k, area);
+        return { v: String(k), t: "N.º " + k + (alumno(k).perfil.refuerzo ? " (perfil: refuerzo)" : "") + (r && r.activo === false ? " (estuvo)" : "") };
+      })), "");
+    var sinArea = activos().filter(function (k) { return alumno(k).perfil.refuerzo && !refuerzoDe(k, "lengua") && !refuerzoDe(k, "mates"); });
+    var colA = h("section", { class: "col ref-col-a" }, [
+      h("h3", { text: "Alumnado en el programa" }),
+      h("p", { class: "nota-pie", text: nombreArea(area) + " · " + lista.length + (lista.length === 1 ? " alumno/a" : " alumnos") + ". ✓ = ha salido del programa." }),
+      lista.length ? chips : h("p", { class: "vacio", text: "Nadie todavía." }),
+      h("div", { class: "ref-anadir" }, [
+        h("label", { class: "nota-pie", text: "Añadir al programa de " + nombreArea(area) + ":" }),
+        h("div", { class: "ref-anadir-fila" }, [selNuevo, h("button", { type: "button", class: "btn", text: "Añadir", onclick: function () {
+          var k = +selNuevo.value; if (!k) return;
+          var r = refuerzoDe(k, area, true);
+          r.activo = true;
+          if (!r.inicio) r.inicio = hoyISO();
+          alumno(k).perfil.refuerzo = true;
+          UI.refAlumno = k;
+          guardar(k); pintar();
+        } })]),
+      ]),
+      sinArea.length ? h("p", { class: "aviso ref-aviso", text: "Con «Programa de refuerzo» en el perfil pero sin área asignada aquí: n.º " + sinArea.join(", ") + "." }) : null,
+      lista.length ? h("div", { class: "ref-todos" }, [
+        h("p", { class: "nota-pie", text: "Todo el alumnado del programa de " + nombreArea(area) + ":" }),
+        h("button", { type: "button", class: "btn", text: "⬇ PDF de todos", onclick: function () { descargarRefuerzo(area, lista, "seguimiento-refuerzo-" + area + "-todos", msg); } }),
+      ]) : null,
+    ]);
+
+    if (!n) {
+      main.appendChild(h("div", { class: "ficha-refuerzo" }, [colA, h("section", { class: "col" }, [
+        h("div", { class: "fila-titulo" }, [h("h2", { text: "Seguimiento del programa de refuerzo trimestral" }), areaSeg]),
+        h("p", { text: "Añade a la izquierda al alumnado que recibe el programa de refuerzo de " + nombreArea(area) + ". Después podrás marcar, en cada trimestre, si cada contenido está Iniciado (I), En proceso (P) o Conseguido (C), y decidir si continúa en el programa o sale por haber superado los objetivos." }),
+      ])]));
+      return;
+    }
+
+    var R = refuerzoDe(n, area, true);
+    var msg = h("span", { class: "nota-pie", role: "status" });
+    function campo(etq, clave, tipo, ph) {
+      return h("label", { class: "ref-campo" }, [h("span", { text: etq }), h("input", {
+        type: tipo || "text", class: "campo", value: R[clave] || "", placeholder: ph || "",
+        oninput: function (e) { R[clave] = e.target.value; guardar(n); },
+      })]);
+    }
+    var supCampo;
+    var datos = h("div", { class: "ref-datos" }, [
+      campo("Maestro/a responsable", "maestro", "text"),
+      campo("Nivel de competencia (último curso aprobado)", "nivel", "text", "p. ej. 4.º"),
+      campo("Fecha de inicio del programa", "inicio", "date"),
+      supCampo = campo("Fecha de superación", "superacion", "date"),
+    ]);
+
+    // Tabla: contenido × trimestre × I/P/C. Un clic marca; otro clic quita.
+    var tabla = h("table", { class: "ref-tabla" });
+    var c1 = h("tr", {}, [h("th", { rowspan: "2", class: "ref-bloque", text: "Bloque" }), h("th", { rowspan: "2", text: "5.º EP · contenido" })]);
+    var c2 = h("tr");
+    [1, 2, 3].forEach(function (t) {
+      c1.appendChild(h("th", { colspan: "3", class: "th-trim" + (t === trim ? " ref-trim-sel" : ""), text: t + ".º trim." }));
+      VALORES_REF.forEach(function (vr) { c2.appendChild(h("th", { class: "ref-v" + (t === trim ? " ref-trim-sel" : ""), title: vr.t, text: vr.v })); });
+    });
+    tabla.appendChild(h("thead", {}, [c1, c2]));
+    var tb = h("tbody");
+    var celdas = {};
+    function pintarCelda(id, t) {
+      VALORES_REF.forEach(function (vr) {
+        var b = celdas[id + t + vr.v];
+        var on = R.v[id] && R.v[id][t] === vr.v;
+        b.className = "ref-casilla ref-" + vr.v + (on ? " marcada" : "");
+        b.textContent = on ? "✓" : "";
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+    }
+    CE_REFUERZO[area].bloques.forEach(function (bl) {
+      bl.items.forEach(function (it, i) {
+        var fila = h("tr", {}, [
+          i === 0 ? h("th", { rowspan: String(bl.items.length), class: "ref-bloque", text: bl.bloque }) : null,
+          h("td", { class: "ref-item", text: it.t }),
+        ]);
+        [1, 2, 3].forEach(function (t) {
+          VALORES_REF.forEach(function (vr) {
+            var b = h("button", {
+              type: "button", "aria-label": it.t + " · " + t + ".º trimestre · " + vr.t,
+              onclick: function () {
+                R.v[it.id] = R.v[it.id] || {};
+                if (R.v[it.id][t] === vr.v) delete R.v[it.id][t]; else R.v[it.id][t] = vr.v;
+                if (!Object.keys(R.v[it.id]).length) delete R.v[it.id];
+                pintarCelda(it.id, t); pintarDecisiones();
+                guardar(n);
+              },
+            });
+            celdas[it.id + t + vr.v] = b;
+            fila.appendChild(h("td", { class: "ref-td" + (vr.v === "I" ? " ref-td-ini" : "") + (t === trim ? " ref-trim-sel" : "") }, [b]));
+          });
+          pintarCelda(it.id, t);
+        });
+        tb.appendChild(fila);
+      });
+    });
+    tabla.appendChild(tb);
+
+    var trimSeg = h("div", { class: "seg", role: "tablist", "aria-label": "Trimestre" });
+    [1, 2, 3].forEach(function (t) {
+      trimSeg.appendChild(h("button", {
+        type: "button", role: "tab", class: "seg-btn" + (trim === t ? " activo" : ""), text: t + ".º trimestre",
+        onclick: function () { UI.refTrim = t; pintar(); },
+      }));
+    });
+    function marcarTodo(v) {
+      itemsRefuerzo(area).forEach(function (it) {
+        R.v[it.id] = R.v[it.id] || {};
+        if (v) R.v[it.id][trim] = v; else delete R.v[it.id][trim];
+        if (!Object.keys(R.v[it.id]).length) delete R.v[it.id];
+        pintarCelda(it.id, trim);
+      });
+      pintarDecisiones(); guardar(n);
+    }
+    var barra = h("div", { class: "acciones-mini ref-barra" }, [
+      h("span", { class: "acciones-etq", text: "Marcar todo en el " + trim + ".º trimestre:" }),
+    ].concat(VALORES_REF.map(function (vr) {
+      return h("button", { type: "button", class: "btn ref-btn-" + vr.v, text: vr.v + " · " + vr.t, onclick: function () { marcarTodo(vr.v); } });
+    })).concat([h("button", { type: "button", class: "btn", text: "Quitar marcas", onclick: function () { if (confirm("¿Quitar todas las marcas del " + trim + ".º trimestre?")) marcarTodo(null); } })]));
+
+    // Columna derecha: decisión de cada trimestre.
+    var decis = h("div", { class: "col-scroll" });
+    function pintarDecisiones() {
+      vaciar(decis);
+      [1, 2, 3].forEach(function (t) {
+        var c = recuentoRef(area, R, t);
+        var total = c.I + c.P + c.C;
+        var nombre = "ref-dec-" + n + "-" + area + "-" + t;
+        decis.appendChild(h("div", { class: "ref-dec" + (t === trim ? " ref-dec-sel" : "") }, [
+          h("div", { class: "pl-res-cab" }, [h("strong", { text: t + ".º trimestre" }),
+            h("span", { class: "nota-pie", text: total ? c.C + " C · " + c.P + " P · " + c.I + " I" + (c.sin ? " · " + c.sin + " sin marcar" : "") : "Sin valorar" })]),
+          total ? h("div", { class: "ref-barra-prog", title: Math.round(c.C / itemsRefuerzo(area).length * 100) + " % conseguido" }, [
+            h("span", { class: "ref-prog-C", style: "width:" + (c.C / itemsRefuerzo(area).length * 100) + "%" }),
+            h("span", { class: "ref-prog-P", style: "width:" + (c.P / itemsRefuerzo(area).length * 100) + "%" }),
+            h("span", { class: "ref-prog-I", style: "width:" + (c.I / itemsRefuerzo(area).length * 100) + "%" }),
+          ]) : null,
+          h("fieldset", { class: "ref-opciones" }, [h("legend", { class: "nota-pie", text: "Decisión" })].concat(Object.keys(DECISIONES_REF).map(function (k) {
+            return h("label", { class: "check" }, [h("input", {
+              type: "radio", name: nombre, checked: R.decision[t] === k,
+              onchange: function () {
+                R.decision[t] = k;
+                if (k === "sale" && !R.superacion) { R.superacion = hoyISO(); supCampo.querySelector("input").value = R.superacion; }
+                guardar(n); pintarDecisiones();
+              },
+            }), " " + DECISIONES_REF[k]]);
+          })).concat([R.decision[t] ? h("button", { type: "button", class: "btn-enlace", text: "Quitar decisión", onclick: function () { delete R.decision[t]; guardar(n); pintarDecisiones(); } }) : null])),
+          h("textarea", { class: "campo ref-obs", rows: "2", placeholder: "Observaciones del " + t + ".º trimestre (qué ha mejorado, qué falta, medidas)…", oninput: function (e) { R.obs[t] = e.target.value; guardar(n); } }, [R.obs[t] || ""]),
+        ]));
+      });
+      pintarChipsRef();
+      var ut = ultimoTrimRef(R);
+      if (ut && R.decision[ut] === "sale") decis.appendChild(h("p", { class: "aviso ref-aviso-ok", text: "Sale del programa en el " + ut + ".º trimestre por haber superado los objetivos" + (R.superacion ? " (" + fechaDMA(R.superacion) + ")" : "") + ". Seguirá apareciendo aquí con ✓ para conservar su seguimiento." }));
+    }
+    pintarDecisiones();
+
+    var colB = h("section", { class: "col ref-col-b" }, [
+      h("div", { class: "fila-titulo" }, [
+        h("h2", { text: "Seguimiento del programa de refuerzo trimestral · " + nombreArea(area) + " · n.º " + n }),
+        areaSeg,
+      ]),
+      datos,
+      h("div", { class: "fila-titulo ref-fila-trim" }, [trimSeg, barra]),
+      h("p", { class: "nota-pie", text: "I = Iniciado · P = En proceso · C = Conseguido. Pulsa una casilla para marcarla y otra vez para quitarla. Puedes marcar cualquier trimestre; el seleccionado se resalta y es el que usa «Marcar todo»." }),
+      h("div", { class: "col-scroll" }, [tabla]),
+    ]);
+    var colC = h("section", { class: "col ref-col-c" }, [
+      h("div", { class: "fila-titulo" }, [h("h3", { text: "Decisión trimestral" })]),
+      h("div", { class: "acciones ref-acciones" }, [
+        h("button", { type: "button", class: "btn btn-primario", text: "⬇ PDF", onclick: function () { descargarRefuerzo(area, [n], "seguimiento-refuerzo-" + area + "-n" + n, msg); } }),
+        h("button", { type: "button", class: "btn", text: "🖨 Imprimir", onclick: function () { imprimirRefuerzo(area, [n]); } }),
+        h("button", { type: "button", class: "btn btn-fantasma", text: "Quitar del programa", title: "Deja de aparecer en la lista; sus datos se conservan si vuelve a entrar.", onclick: function () {
+          if (!confirm("¿Quitar al n.º " + n + " del programa de " + nombreArea(area) + "? Sus marcas se conservan si vuelve a entrar.")) return;
+          R.activo = false; guardar(n); UI.refAlumno = null; pintar();
+        } }),
+        msg,
+      ]),
+      decis,
+    ]);
+    main.appendChild(h("div", { class: "ficha-refuerzo" }, [colA, colB, colC]));
+  }
+
+  // Documento imprimible (A4 vertical), con el formato del modelo del centro.
+  function documentoRefuerzo(area, ns) {
+    var P = CE_REFUERZO[area];
+    return h("div", { class: "ref-doc" }, ns.map(function (n, idx) {
+      var R = refuerzoDe(n, area) || { v: {}, decision: {}, obs: {} };
+      var cab = h("table", { class: "ref-pdf-cab" }, [h("tbody", {}, [
+        h("tr", {}, [h("th", { text: "ALUMNO/A:" }), h("td", { colspan: "3", text: "N.º " + n + " de la lista" })]),
+        h("tr", {}, [h("th", { text: "CURSO:" }), h("td", { text: S.grupo || "5.º" }), h("th", { text: "CICLO:" }), h("td", { text: "Tercero" })]),
+        h("tr", {}, [h("th", { text: "MAESTRO/A RESPONSABLE:" }), h("td", { colspan: "3", text: R.maestro || "" })]),
+        h("tr", {}, [h("th", { text: "NIVEL DE COMPETENCIA (último curso aprobado):" }), h("td", { colspan: "3", text: R.nivel || "" })]),
+        h("tr", {}, [h("th", { text: "ÁREA:" }), h("td", { colspan: "3", text: P.area.toUpperCase() })]),
+        h("tr", {}, [h("th", { text: "FECHA DE INICIO DEL PROGRAMA:" }), h("td", { text: fechaDMA(R.inicio) }), h("th", { text: "FECHA SUPERACIÓN:" }), h("td", { text: fechaDMA(R.superacion) })]),
+      ])]);
+      var t = h("table", { class: "ref-pdf-tabla" });
+      var c1 = h("tr", {}, [h("th", { rowspan: "2", text: "BLOQUE" }), h("th", { rowspan: "2", text: "5.º EP" })]);
+      var c2 = h("tr");
+      [1, 2, 3].forEach(function (tr) {
+        c1.appendChild(h("th", { colspan: "3", text: tr + ".º TRIM." }));
+        VALORES_REF.forEach(function (vr) { c2.appendChild(h("th", { text: vr.v })); });
+      });
+      t.appendChild(h("thead", {}, [c1, c2]));
+      var tb = h("tbody");
+      P.bloques.forEach(function (bl) {
+        bl.items.forEach(function (it, i) {
+          var fila = h("tr", {}, [
+            h("td", { class: "ref-pdf-bloque" + (i === 0 ? " ref-pdf-bloque-ini" : ""), text: i === 0 ? bl.bloque : "" }),
+            h("td", { class: "ref-pdf-item", text: it.t }),
+          ]);
+          [1, 2, 3].forEach(function (tr) {
+            VALORES_REF.forEach(function (vr) {
+              var on = R.v[it.id] && R.v[it.id][tr] === vr.v;
+              fila.appendChild(h("td", { class: "ref-pdf-x" + (vr.v === "I" ? " ref-pdf-sep" : "") + (on ? " ref-pdf-on" : ""), text: on ? "X" : "" }));
+            });
+          });
+          tb.appendChild(fila);
+        });
+      });
+      t.appendChild(tb);
+      var dec = h("table", { class: "ref-pdf-dec" }, [
+        h("thead", {}, [h("tr", {}, ["Trimestre", "Valoración", "Continúa en el programa", "Sale: ha superado los objetivos", "Observaciones"].map(function (x) { return h("th", { text: x }); }))]),
+        h("tbody", {}, [1, 2, 3].map(function (tr) {
+          var c = recuentoRef(area, R, tr);
+          return h("tr", {}, [
+            h("td", { text: tr + ".º" }),
+            h("td", { text: c.I + c.P + c.C ? c.C + " C · " + c.P + " P · " + c.I + " I" : "" }),
+            h("td", { class: "ref-pdf-x", text: R.decision[tr] === "continua" ? "X" : "" }),
+            h("td", { class: "ref-pdf-x", text: R.decision[tr] === "sale" ? "X" : "" }),
+            h("td", { class: "ref-pdf-obs", text: R.obs[tr] || "" }),
+          ]);
+        })),
+      ]);
+      var lugar = "En La Cañada, a " + new Date().toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }) + ".";
+      return h("div", { class: "ref-pdf-alumno" + (idx ? " ref-pdf-salto" : "") }, [
+        h("h1", { text: "SEGUIMIENTO DEL PROGRAMA DE REFUERZO TRIMESTRAL" }),
+        h("p", { class: "ref-pdf-sub", text: P.titulo.toUpperCase() + " · " + P.area.toUpperCase() }),
+        cab,
+        h("h2", { text: "DESCRIPCIÓN DEL PLAN A SEGUIR" }),
+        h("p", { class: "ref-pdf-sec", text: "1. Evaluación del programa:" }),
+        t,
+        h("p", { class: "ref-pdf-ley", text: "I  Iniciado     P  En proceso     C  Conseguido" }),
+        h("p", { class: "ref-pdf-sec", text: "2. Decisión trimestral:" }),
+        dec,
+        h("p", { class: "ref-pdf-firma", text: lugar }),
+        h("p", { class: "ref-pdf-firma", text: "Fdo.:" }),
+      ]);
+    }));
+  }
+  async function descargarRefuerzo(area, ns, nombre, msg) {
+    guardarYa();
+    var doc = documentoRefuerzo(area, ns);
+    var caja = h("div", { class: "lec-pdf-lienzo" }, [doc]);
+    document.body.appendChild(caja);
+    msg.textContent = "Preparando el PDF…";
+    try {
+      var html2pdf = await cargarHtml2pdf();
+      await html2pdf().set({
+        margin: [10, 10, 10, 10],
+        filename: nombre + ".pdf",
+        image: { type: "jpeg", quality: 0.95 },
+        html2canvas: { scale: 2, backgroundColor: "#ffffff" },
+        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+        pagebreak: { mode: ["css"], before: ".ref-pdf-salto", avoid: ["tr", "h2", ".ref-pdf-sec", ".ref-pdf-ley", ".ref-pdf-firma"] },
+      }).from(doc).save();
+      msg.textContent = "PDF descargado.";
+      caja.remove();
+    } catch (er) {
+      caja.remove();
+      msg.textContent = "Elige «Guardar como PDF» en la ventana de impresión.";
+      imprimirRefuerzo(area, ns);
+    }
+  }
+  function imprimirRefuerzo(area, ns) {
+    guardarYa();
+    var caja = document.getElementById("impresion-refuerzo");
+    if (!caja) { caja = h("div", { id: "impresion-refuerzo" }); document.body.appendChild(caja); }
+    vaciar(caja).appendChild(documentoRefuerzo(area, ns));
+    document.body.classList.add("imprimiendo-refuerzo");
+    var fin = function () {
+      document.body.classList.remove("imprimiendo-refuerzo");
+      vaciar(caja);
+      window.removeEventListener("afterprint", fin);
+    };
+    window.addEventListener("afterprint", fin);
+    window.print();
+  }
+
   function vistaPlastica() {
     main.classList.add("vista-fija");
     var P = plastica();
@@ -2921,7 +3292,7 @@ import "./auth.js";
   function exportar() {
     S.ultimaCopia = new Date().toISOString();
     guardar("meta");
-    var copia = { version: S.version, exportado: S.ultimaCopia, grupo: S.grupo || "", numAlumnos: nAlumnos(), alumnos: S.alumnos, registros: S.registros, plantillas: S.plantillas, medidas: S.medidas, tutoria: S.tutoria, seneca: S.seneca, tareas: S.tareas, practica: S.practica, plastica: S.plastica, lectura: S.lectura || null, ultimaCopia: S.ultimaCopia };
+    var copia = { version: S.version, exportado: S.ultimaCopia, grupo: S.grupo || "", numAlumnos: nAlumnos(), alumnos: S.alumnos, registros: S.registros, plantillas: S.plantillas, medidas: S.medidas, tutoria: S.tutoria, refuerzo: S.refuerzo || {}, seneca: S.seneca, tareas: S.tareas, practica: S.practica, plastica: S.plastica, lectura: S.lectura || null, ultimaCopia: S.ultimaCopia };
     var blob = new Blob([JSON.stringify(copia, null, 1)], { type: "application/json" });
     var a = h("a", { href: URL.createObjectURL(blob), download: "cuaderno-evaluacion-" + S.ultimaCopia.slice(0, 10) + ".json" });
     document.body.appendChild(a);

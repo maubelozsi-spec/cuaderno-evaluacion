@@ -995,3 +995,90 @@ body { font-size: 14px; }
 .res-glosario { break-before: auto; }
 .lec-pdf-h2, .lec-pdf-glosario h2 { font-size: 14px; margin: 0 0 6px; color: #1f3a68; border-bottom: 1px solid #1f3a68; }
 .lec-pdf-glosario .lec-glosario-tit { margin-top: 0; }
+
+/* ---- Seguimiento del programa de refuerzo trimestral ---- */
+.ficha-refuerzo { display: grid; gap: 10px; margin-top: 8px; grid-template-columns: 1fr; }
+@media (min-width: 1100px) {
+  .vista-fija .ficha-refuerzo { flex: 1 1 auto; min-height: 0; grid-template-columns: 190px minmax(0, 1fr) 300px; grid-template-rows: minmax(0, 1fr); }
+}
+.ref-col-a, .ref-col-b, .ref-col-c { display: flex; flex-direction: column; min-height: 0; }
+.ref-col-a h3, .ref-col-c h3 { margin: 0 0 4px; }
+.ref-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
+.ref-chip { position: relative; }
+.ref-chip.activo { background: var(--primario); color: #fff; }
+.ref-chip-sale { border-color: #0ca30c; }
+.ref-chip-marca { position: absolute; right: -2px; bottom: -4px; font-size: .62rem; color: #0a7d0a; font-weight: 800; }
+.ref-anadir { margin-top: 6px; }
+.ref-anadir-fila { display: flex; gap: 4px; }
+.ref-anadir-fila .campo { flex: 1; min-width: 0; padding: 4px 6px; }
+.ref-aviso { font-size: .78rem; margin-top: 8px; }
+.ref-todos { margin-top: auto; padding-top: 8px; }
+.ref-col-b h2 { font-size: 1.02rem; margin: 0; }
+.ref-datos { display: grid; grid-template-columns: 1.2fr 1.2fr .8fr .8fr; gap: 6px; margin: 6px 0; }
+.ref-campo { display: flex; flex-direction: column; gap: 2px; font-size: .74rem; font-weight: 700; color: var(--texto-2); }
+.ref-campo .campo { padding: 4px 6px; font-size: .85rem; min-height: 0; }
+.ref-fila-trim { flex-wrap: wrap; gap: 6px; }
+.ref-barra { margin: 0; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.ref-btn-I { background: var(--sus-bg); color: var(--sus-tx); border-color: transparent; }
+.ref-btn-P { background: var(--b-bg); color: var(--b-tx); border-color: transparent; }
+.ref-btn-C { background: var(--sb-bg); color: var(--sb-tx); border-color: transparent; }
+.ref-tabla { border-collapse: collapse; width: 100%; font-size: .82rem; }
+.ref-tabla th, .ref-tabla td { border: 1px solid var(--rejilla); padding: 3px 5px; }
+.ref-tabla thead th { position: sticky; top: 0; z-index: 2; background: var(--superficie-2); text-align: center; }
+.ref-tabla thead tr:nth-child(2) th { top: 24px; }
+.ref-tabla .ref-bloque { width: 88px; font-size: .7rem; text-align: center; vertical-align: middle; background: var(--superficie-2); }
+.ref-tabla td.ref-item { line-height: 1.25; }
+.ref-tabla td.ref-td { padding: 0; width: 28px; text-align: center; }
+.ref-tabla td.ref-td-ini { border-left: 2px solid var(--texto-3); }
+.ref-tabla th.ref-trim-sel, .ref-tabla td.ref-trim-sel { background: var(--primario-claro); }
+.ref-casilla { width: 26px; height: 24px; border: 0; background: transparent; cursor: pointer; font-weight: 800; font-size: .9rem; color: var(--texto); }
+.ref-casilla:hover { outline: 2px solid var(--primario); outline-offset: -2px; }
+.ref-casilla.marcada.ref-I { background: var(--sus-bg); color: var(--sus-tx); }
+.ref-casilla.marcada.ref-P { background: var(--b-bg); color: var(--b-tx); }
+.ref-casilla.marcada.ref-C { background: var(--sb-bg); color: var(--sb-tx); }
+.ref-acciones { margin: 0 0 6px; flex-wrap: wrap; gap: 4px; }
+.ref-acciones .btn { padding: 5px 10px; font-size: .84rem; }
+.ref-dec { border: 1px solid var(--borde); border-radius: 8px; padding: 6px 8px; margin-bottom: 8px; }
+.ref-dec-sel { border-color: var(--primario); box-shadow: 0 0 0 1px var(--primario); }
+.ref-opciones { border: 0; padding: 0; margin: 4px 0; display: flex; flex-direction: column; gap: 2px; font-size: .84rem; }
+.ref-opciones legend { padding: 0; }
+.ref-obs { width: 100%; font-size: .82rem; padding: 4px 6px; resize: vertical; }
+.ref-barra-prog { display: flex; height: 7px; border-radius: 4px; overflow: hidden; background: var(--superficie-2); margin: 4px 0; }
+.ref-prog-C { background: #2e9b57; } .ref-prog-P { background: #e0b341; } .ref-prog-I { background: #d0503f; }
+.ref-aviso-ok { font-size: .8rem; background: var(--sb-bg); color: var(--sb-tx); border-color: transparent; }
+@media (max-width: 900px) { .ref-datos { grid-template-columns: 1fr 1fr; } }
+
+/* Documento del programa de refuerzo (PDF / impresión, A4 vertical). */
+.ref-doc { width: 718px; background: #fff; color: #000; font-family: Calibri, Carlito, Arial, sans-serif; font-size: 10.5px; }
+.ref-doc h1 { font-size: 15px; text-align: center; margin: 0 0 2px; }
+.ref-pdf-sub { text-align: center; font-weight: 700; font-size: 11px; margin: 0 0 8px; }
+.ref-doc h2 { font-size: 12px; margin: 10px 0 4px; text-decoration: underline; }
+.ref-pdf-sec { font-weight: 700; margin: 6px 0 3px; font-size: 11px; }
+.ref-pdf-cab, .ref-pdf-tabla, .ref-pdf-dec { width: 100%; border-collapse: collapse; }
+.ref-pdf-cab th, .ref-pdf-cab td { border: 1px solid #000; padding: 3px 5px; text-align: left; font-size: 10.5px; }
+.ref-pdf-cab th { width: 34%; font-weight: 700; background: #f0f0f0; }
+.ref-pdf-tabla th, .ref-pdf-tabla td, .ref-pdf-dec th, .ref-pdf-dec td { border: 1px solid #000; padding: 2px 4px; }
+.ref-pdf-tabla thead th, .ref-pdf-dec thead th { background: #d9d9d9; text-align: center; font-size: 10px; }
+.ref-pdf-tabla td.ref-pdf-bloque { width: 80px; font-weight: 700; font-size: 9px; text-align: center; border-top: 0; border-bottom: 0; }
+.ref-pdf-tabla td.ref-pdf-bloque-ini { border-top: 1px solid #000; }
+.ref-pdf-tabla tbody tr:last-child td.ref-pdf-bloque { border-bottom: 1px solid #000; }
+.ref-pdf-item { font-size: 9.5px; line-height: 1.2; }
+.ref-pdf-x { width: 17px; text-align: center; font-weight: 700; }
+.ref-pdf-sep { border-left: 2px solid #000 !important; }
+.ref-pdf-on { background: #e6e6e6; }
+.ref-pdf-dec td { font-size: 10px; height: 26px; vertical-align: top; }
+.ref-pdf-dec td.ref-pdf-x { width: auto; text-align: center; vertical-align: middle; }
+.ref-pdf-dec td.ref-pdf-obs { width: 45%; white-space: pre-wrap; }
+.ref-pdf-ley { margin: 3px 0 6px; font-weight: 700; white-space: pre; }
+.ref-pdf-firma { margin: 10px 0 0; }
+.ref-pdf-salto { break-before: page; page-break-before: always; }
+#impresion-refuerzo { display: none; }
+@page refuerzo { size: A4 portrait; margin: 10mm; }
+@media print {
+  body.imprimiendo-refuerzo { background: #fff; }
+  body.imprimiendo-refuerzo #app, body.imprimiendo-refuerzo #cargando, body.imprimiendo-refuerzo #acceso { display: none !important; }
+  body.imprimiendo-refuerzo #impresion-refuerzo { display: block; }
+  body.imprimiendo-refuerzo .ref-doc { page: refuerzo; width: 190mm; }
+  body.imprimiendo-refuerzo .ref-pdf-on, body.imprimiendo-refuerzo .ref-pdf-tabla thead th, body.imprimiendo-refuerzo .ref-pdf-dec thead th, body.imprimiendo-refuerzo .ref-pdf-cab th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .ref-pdf-tabla tr, .ref-pdf-dec tr { break-inside: avoid; }
+}
