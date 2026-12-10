@@ -1542,10 +1542,10 @@ import "./auth.js";
     }));
   }
   var CAMPOS_LECTURA = [
-    { k: "ppm", t: "PPM", min: 0, max: 400, paso: "1", ayuda: "Palabras correctas por minuto (A − B)" },
-    { k: "err", t: "Err", min: 0, max: 99, paso: "1", ayuda: "Número de errores en el minuto" },
-    { k: "pro", t: "Pro", min: 1, max: 4, paso: "1", ayuda: "Prosodia, rúbrica de 1 a 4" },
-    { k: "com", t: "Com", min: 0, max: 10, paso: "0.25", ayuda: "Comprensión sobre 10" },
+    { k: "ppm", t: "PPM", min: 0, max: 400, paso: "1", ayuda: "PPM: palabras correctas por minuto. Palabra en la que va al minuto (A) menos los errores (B)." },
+    { k: "err", t: "Err", min: 0, max: 99, paso: "1", ayuda: "Errores en ese minuto: palabras que se salta, cambia, se inventa o añade (si se corrige al momento no cuenta)." },
+    { k: "pro", t: "Pro", min: 1, max: 4, paso: "1", ayuda: "Prosodia (cómo suena la lectura en voz alta), de 1 a 4. 4: grupos de palabras con sentido, respeta la puntuación y entonación expresiva. 3: por frases, casi toda la puntuación, algún titubeo. 2: grupos cortos, se salta signos, entonación plana. 1: palabra a palabra, repite y rectifica, sin entonación." },
+    { k: "com", t: "Com", min: 0, max: 10, paso: "0.25", ayuda: "Comprensión sobre 10: preguntas literales, inferenciales (lo que se deduce) y de valoración." },
   ];
   function claseCampoLectura(k, r) {
     var v = num(r[k]);
@@ -1558,6 +1558,7 @@ import "./auth.js";
 
   function vistaGrupoLectura(lista) {
     var L = lectura();
+    var msgPdf = h("span", { class: "nota-pie", role: "status" });
     var tomaSel = UI.lecToma || "ini";
     var tabla = h("table", { class: "tabla-plastica tabla-lectura" });
     var c1 = h("tr", {}, [h("th", { rowspan: "2", class: "pl-num", text: "N.º" })]);
@@ -1639,7 +1640,14 @@ import "./auth.js";
     var izq = h("section", { class: "col col-grupo" }, [
       h("div", { class: "fila-titulo" }, [h("h2", { text: "Competencia lectora" }), leyendaLectura(), selectAreaGrupo("lectura")]),
       textos,
-      h("p", { class: "nota-pie", text: "PPM = palabras correctas/min (A − B) · Err = errores · Pro = prosodia 1-4 · Com = comprensión /10. Err en rojo = exactitud por debajo del 95 %: la PPM deja de ser interpretable. Usa un texto distinto en cada toma, de dificultad equivalente, y anótalo arriba." }),
+      h("div", { class: "lec-barra" }, [
+        h("p", { class: "nota-pie", text: "PPM = palabras bien leídas en un minuto · Err = errores · Pro = prosodia (cómo suena la lectura: pausas, puntuación y entonación), de 1 a 4 · Com = comprensión, sobre 10. Err en rojo = lee con demasiados errores (exactitud < 95 %). Pasa el ratón por un encabezado para ver qué es; el glosario completo está a la derecha." }),
+        h("div", { class: "lec-acciones" }, [
+          h("button", { type: "button", class: "btn", text: "🖨 Imprimir", onclick: function () { imprimirLectura(lista); } }),
+          h("button", { type: "button", class: "btn btn-primario", text: "⬇ PDF", onclick: function (e) { descargarLectura(lista, msgPdf); } }),
+          msgPdf,
+        ]),
+      ]),
       h("div", { class: "col-scroll" }, [tabla]),
     ]);
 
@@ -1673,7 +1681,7 @@ import "./auth.js";
         return h("p", {}, [h("span", { class: "pill " + b.clase, text: b.label + " · " + ns.length }), " ", ns.length ? "n.º " + ns.join(", ") : ""]);
       })).concat([
         lineaLista("Sin dato", sinDato),
-        lineaLista("Exactitud < 95 %", exact, "(valorar decodificación antes que velocidad)"),
+        lineaLista("Exactitud < 95 %", exact, "(lee con demasiados errores: trabajar primero que reconozca bien las palabras, antes que la velocidad)"),
         lineaLista("Prosodia 1-2", pros),
         lineaLista("Comprensión < 5", comp),
       ])));
@@ -1696,7 +1704,8 @@ import "./auth.js";
       var reqIni = lista.filter(function (n) { var p = num(tomaLectura(n, "ini").ppm); return p !== null && p <= 103; });
       var reqT1 = lista.filter(function (n) { var p = num(tomaLectura(n, "t1").ppm); return p !== null && p <= 103; });
       var persiste = reqIni.filter(function (n) { return reqT1.indexOf(n) >= 0; });
-      if (persiste.length) cuerpo.appendChild(h("p", { class: "aviso", text: "Siguen en «requiere intervención» tras el 1.er trimestre: n.º " + persiste.join(", ") + ". El protocolo indica valorar exactitud y decodificación y, si persiste, derivar al equipo de orientación." }));
+      if (persiste.length) cuerpo.appendChild(h("p", { class: "aviso", text: "Siguen en «requiere intervención» tras el 1.er trimestre: n.º " + persiste.join(", ") + ". El protocolo indica revisar la exactitud y la descodificación (si reconoce bien las palabras) y, si persiste, consultar al equipo de orientación." }));
+      cuerpo.appendChild(detallesGlosario(false));
     }
     pintarDcha();
     var dcha = h("section", { class: "col col-barras" }, [
@@ -1704,6 +1713,168 @@ import "./auth.js";
       cuerpo,
     ]);
     main.appendChild(h("div", { class: "ficha-2col ficha-lectura" }, [izq, dcha]));
+  }
+
+  // Explicación en lenguaje llano de cada dato (pantalla, ficha, resumen e informe).
+  var RUBRICA_PROSODIA = [
+    { n: 4, t: "Lee por grupos de palabras con sentido, respeta todos los signos de puntuación y da entonación expresiva." },
+    { n: 3, t: "Lee por frases, respeta casi toda la puntuación y la entonación es adecuada, con algún titubeo." },
+    { n: 2, t: "Lee en grupos cortos, se salta signos de puntuación y la entonación es plana." },
+    { n: 1, t: "Lee palabra a palabra, repite y rectifica con frecuencia, sin entonación." },
+  ];
+  var GLOSARIO_LECTURA = [
+    { t: "PPM (palabras correctas por minuto)", d: "Cuántas palabras lee bien en un minuto de lectura en voz alta. Se calcula así: número de la palabra en la que va al cumplirse el minuto (A) menos los errores cometidos en ese minuto (B). PPM = A − B." },
+    { t: "Err (errores)", d: "Palabras que se salta, cambia por otra, se inventa o añade durante el minuto. Si se corrige en el momento, no cuenta como error." },
+    { t: "Exactitud", d: "Porcentaje de palabras leídas bien sobre todas las que ha leído: (A − B) ÷ A × 100. Por debajo del 95 % lee con demasiados errores: la velocidad deja de ser fiable y conviene trabajar antes la descodificación." },
+    { t: "Descodificación", d: "Reconocer y leer correctamente cada palabra escrita (convertir las letras en sonidos y palabras). Es el paso previo a leer con fluidez." },
+    { t: "Pro (prosodia)", d: "Cómo suena su lectura en voz alta: si agrupa las palabras con sentido, respeta los signos de puntuación y da entonación. Se puntúa de 1 a 4 con la rúbrica de abajo, sobre la lectura completa del texto." },
+    { t: "Com (comprensión)", d: "Lo que entiende del texto, sobre 10. Se evalúa con preguntas literales (lo que dice el texto), inferenciales (lo que se deduce aunque no lo diga) y de valoración (su opinión razonada)." },
+    { t: "Δ PPM (diferencia)", d: "Cuántas palabras por minuto ha ganado (+) o perdido (−) desde la evaluación inicial hasta la última toma con dato." },
+    { t: "Margen de error (10 PPM)", d: "Una diferencia menor de 10 PPM entre dos tomas no indica progreso ni retroceso: puede deberse al texto, al día o al cansancio." },
+    { t: "Toma", d: "Cada vez que se pasa la prueba: evaluación inicial (septiembre) y final de cada trimestre. En cada toma se usa un texto nuevo de dificultad parecida." },
+    { t: "Bandas de velocidad (5.º)", d: "Óptima ≥ 150 PPM: mantener; la mejora está en prosodia y comprensión. Adecuada 136-149: lo esperable en 5.º. En proceso 104-135: más práctica (textos cortos, lectura repetida, en pareja y con modelo del docente). Requiere intervención ≤ 103: revisar exactitud y descodificación y, si persiste tras el 1.er trimestre, consultar al equipo de orientación. Son orientativas, no un test baremado." },
+  ];
+  function glosarioLectura() {
+    return h("div", { class: "lec-glosario" }, [
+      h("dl", {}, GLOSARIO_LECTURA.reduce(function (acc, g) { return acc.concat([h("dt", { text: g.t }), h("dd", { text: g.d })]); }, [])),
+      h("div", {}, [
+        h("p", { class: "lec-glosario-tit", text: "Rúbrica de prosodia (cómo suena la lectura en voz alta)" }),
+        h("table", { class: "tabla-simple lec-rubrica" }, [h("tbody", {}, RUBRICA_PROSODIA.map(function (r) {
+          return h("tr", {}, [h("th", { text: String(r.n) }), h("td", { text: r.t })]);
+        }))]),
+      ]),
+    ]);
+  }
+  function detallesGlosario(abierto) {
+    return h("details", { class: "ver-datos lec-detalles", open: abierto ? "" : null }, [
+      h("summary", { text: "📖 Qué significa cada dato (PPM, exactitud, prosodia…)" }),
+      glosarioLectura(),
+    ]);
+  }
+
+  // Informe del grupo (imprimir o PDF): tabla completa, resumen por toma y glosario.
+  function documentoLectura(lista) {
+    var L = lectura();
+    var tomas = TOMAS_LECTURA.filter(function (tm) { return lista.some(function (n) { return Object.keys(tomaLectura(n, tm.id)).length; }); });
+    if (!tomas.length) tomas = TOMAS_LECTURA.slice(0, 1);
+    var c1 = h("tr", {}, [h("th", { rowspan: "2", text: "N.º" })]);
+    var c2 = h("tr");
+    tomas.forEach(function (tm) {
+      c1.appendChild(h("th", { colspan: "5", text: tm.t }));
+      ["PPM", "Velocidad", "Err", "Pro", "Com"].forEach(function (x) { c2.appendChild(h("th", { text: x })); });
+    });
+    c1.appendChild(h("th", { rowspan: "2", text: "Δ PPM" }));
+    var tb = h("tbody");
+    lista.forEach(function (n) {
+      var fila = h("tr", {}, [h("th", { text: String(n) })]);
+      tomas.forEach(function (tm) {
+        var r = tomaLectura(n, tm.id);
+        var p = num(r.ppm), b = bandaLectura(p), ex = exactitudLectura(r);
+        fila.appendChild(h("td", { class: "lec-pdf-ppm " + (b ? b.clase : ""), text: p === null ? "" : fmt(p) }));
+        fila.appendChild(h("td", { class: "lec-pdf-banda", text: b ? b.label : "" }));
+        fila.appendChild(h("td", { class: ex !== null && ex < 95 ? "nota-sus" : "", title: ex !== null ? "Exactitud " + fmt(Math.round(ex * 10) / 10) + " %" : null, text: r.err || "" }));
+        fila.appendChild(h("td", { text: r.pro || "" }));
+        fila.appendChild(h("td", { class: claseCampoLectura("com", r), text: r.com ? fmt(num(r.com)) : "" }));
+      });
+      var d = deltaLectura(n);
+      fila.appendChild(h("td", { class: d && Math.abs(d.valor) < 10 ? "lec-delta-margen" : "", text: verDelta(d) }));
+      tb.appendChild(fila);
+    });
+    var pie = h("tr", { class: "lec-pdf-media" }, [h("th", { text: "Media" })]);
+    tomas.forEach(function (tm) {
+      ["ppm", "banda", "err", "pro", "com"].forEach(function (k) {
+        if (k === "banda") { var mp = media(lista.map(function (n) { return num(tomaLectura(n, tm.id).ppm); })); pie.appendChild(h("td", { text: mp === null ? "" : bandaLectura(mp).label })); return; }
+        var m = media(lista.map(function (n) { return num(tomaLectura(n, tm.id)[k]); }));
+        pie.appendChild(h("td", { class: m === null ? "" : k === "ppm" ? bandaLectura(m).clase : k === "com" ? nivelNota(m) : "", text: m === null ? "" : fmt(k === "ppm" ? Math.round(m) : Math.round(m * 10) / 10) }));
+      });
+    });
+    pie.appendChild(h("td"));
+    var hoy = new Date().toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
+    var textos = tomas.map(function (tm) { return tm.c + ": " + (L.textos[tm.id] || "—"); }).join(" · ");
+
+    var resumenes = tomas.map(function (tm) {
+      var porBanda = BANDAS_LECTURA.map(function () { return []; });
+      var sinDato = [], exact = [], pros = [], comp = [];
+      lista.forEach(function (n) {
+        var r = tomaLectura(n, tm.id), p = num(r.ppm);
+        if (p === null) sinDato.push(n); else porBanda[BANDAS_LECTURA.indexOf(bandaLectura(p))].push(n);
+        var ex = exactitudLectura(r); if (ex !== null && ex < 95) exact.push(n);
+        var pr = num(r.pro); if (pr !== null && pr <= 2) pros.push(n);
+        var cm = num(r.com); if (cm !== null && cm < 5) comp.push(n);
+      });
+      return h("div", { class: "lec-pdf-bloque" }, [h("h3", { text: tm.t + (L.textos[tm.id] ? " · " + L.textos[tm.id] : "") })]
+        .concat(BANDAS_LECTURA.slice().reverse().map(function (b) {
+          var ns = porBanda[BANDAS_LECTURA.indexOf(b)];
+          return h("p", {}, [h("span", { class: "pill " + b.clase, text: b.label + " (" + b.rango + "): " + ns.length }), " ", ns.length ? "n.º " + ns.join(", ") : ""]);
+        }))
+        .concat([
+          sinDato.length ? h("p", { text: "Sin dato: n.º " + sinDato.join(", ") }) : null,
+          exact.length ? h("p", { text: "Exactitud por debajo del 95 %: n.º " + exact.join(", ") }) : null,
+          pros.length ? h("p", { text: "Prosodia 1-2: n.º " + pros.join(", ") }) : null,
+          comp.length ? h("p", { text: "Comprensión por debajo de 5: n.º " + comp.join(", ") }) : null,
+        ]));
+    });
+    var mejora = [], margen = [], baja = [];
+    lista.forEach(function (n) {
+      var d = deltaLectura(n); if (!d) return;
+      if (Math.abs(d.valor) < 10) margen.push(n); else if (d.valor > 0) mejora.push(n + " (" + verDelta(d) + ")"); else baja.push(n + " (" + verDelta(d) + ")");
+    });
+    if (mejora.length || margen.length || baja.length) resumenes.push(h("div", { class: "lec-pdf-bloque" }, [
+      h("h3", { text: "Progreso desde la evaluación inicial" }),
+      h("p", { text: "Mejoran 10 PPM o más: " + (mejora.length ? "n.º " + mejora.join(", ") : "—") }),
+      h("p", { text: "Sin cambio apreciable (menos de 10 PPM): " + (margen.length ? "n.º " + margen.join(", ") : "—") }),
+      h("p", { text: "Bajan 10 PPM o más: " + (baja.length ? "n.º " + baja.join(", ") : "—") }),
+    ]));
+
+    return h("div", { class: "lec-doc" }, [
+      h("div", { class: "lec-pdf-cab" }, [
+        h("h1", { text: "Registro anual de competencia lectora" }),
+        h("p", { text: (S.grupo || "") + " · " + hoy }),
+      ]),
+      h("p", { class: "lec-pdf-textos", text: "Textos: " + textos }),
+      h("table", { class: "lec-pdf-tabla" }, [h("thead", {}, [c1, c2]), tb, h("tfoot", {}, [pie])]),
+      h("p", { class: "lec-pdf-nota", text: "Velocidad lectora en 5.º (PPM): Óptima ≥ 150 · Adecuada 136-149 · En proceso 104-135 · Requiere intervención ≤ 103. Err en rojo = exactitud por debajo del 95 %. Δ PPM en gris = menos de 10 PPM (margen de error). El significado de cada dato está en la última página." }),
+      h("div", { class: "lec-pdf-salto" }, [h("h2", { class: "lec-pdf-h2", text: "Resumen por toma" }), h("div", { class: "lec-pdf-rejilla" }, resumenes)]),
+      h("div", { class: "lec-pdf-salto lec-pdf-glosario" }, [h("h2", { text: "Qué significa cada dato" }), glosarioLectura()]),
+    ]);
+  }
+  async function descargarLectura(lista, msg) {
+    guardarYa();
+    var doc = documentoLectura(lista);
+    var caja = h("div", { class: "lec-pdf-lienzo" }, [doc]);
+    document.body.appendChild(caja);
+    msg.textContent = "Preparando el PDF…";
+    try {
+      var html2pdf = await cargarHtml2pdf();
+      await html2pdf().set({
+        margin: [8, 8, 8, 8],
+        filename: "competencia-lectora-" + new Date().toISOString().slice(0, 10) + ".pdf",
+        image: { type: "jpeg", quality: 0.95 },
+        html2canvas: { scale: 2, backgroundColor: "#ffffff" },
+        jsPDF: { unit: "mm", format: "a4", orientation: "landscape" },
+        pagebreak: { mode: ["css"], before: ".lec-pdf-salto", avoid: ["tr", ".lec-pdf-bloque p", ".lec-glosario dd", ".lec-rubrica"] },
+      }).from(doc).save();
+      msg.textContent = "PDF descargado.";
+      caja.remove();
+    } catch (er) {
+      caja.remove();
+      msg.textContent = "Elige «Guardar como PDF» en la ventana de impresión.";
+      imprimirLectura(lista);
+    }
+  }
+  function imprimirLectura(lista) {
+    guardarYa();
+    var caja = document.getElementById("impresion-lectura");
+    if (!caja) { caja = h("div", { id: "impresion-lectura" }); document.body.appendChild(caja); }
+    vaciar(caja).appendChild(documentoLectura(lista));
+    document.body.classList.add("imprimiendo-lectura");
+    var fin = function () {
+      document.body.classList.remove("imprimiendo-lectura");
+      vaciar(caja);
+      window.removeEventListener("afterprint", fin);
+    };
+    window.addEventListener("afterprint", fin);
+    window.print();
   }
 
   function filasLecturaAlumno(n, tomas) {
@@ -1734,6 +1905,7 @@ import "./auth.js";
       filas.length ? leyendaLectura() : null,
       d ? h("p", {}, [h("strong", { text: "Δ PPM inicial → " + d.hasta.t + ": " }), verDelta(d), Math.abs(d.valor) < 10 ? h("span", { class: "muted", text: " (dentro del margen de error de 10 PPM)" }) : null]) : null,
       h("button", { type: "button", class: "btn btn-fantasma", text: "Ir al registro del grupo", onclick: function () { UI.grupoArea = "lectura"; irA("grupo"); } }),
+      detallesGlosario(false),
     ]);
   }
   // Resumen: tomas hasta el final del periodo elegido (curso = todas).
@@ -2594,6 +2766,7 @@ import "./auth.js";
       salida.appendChild(sec);
     }
 
+    var conLectura = false;
     sel.forEach(function (n) {
       var bloque = h("section", { class: "res-bloque res-alumno" }, [h("h3", {}, ["Alumno/a n.º " + n + " "].concat(badgesPerfil(n)))]);
       areas.forEach(function (area) {
@@ -2637,7 +2810,7 @@ import "./auth.js";
       });
       if (areas.indexOf("lengua") >= 0) {
         var bl = bloqueLecturaResumen(n, UI.resPeriodo);
-        if (bl) bl.forEach(function (el) { bloque.appendChild(el); });
+        if (bl) { conLectura = true; bl.forEach(function (el) { bloque.appendChild(el); }); }
       }
       if (conPlastica) {
         var bp = bloquePlasticaResumen(n, UI.resPeriodo);
@@ -2661,6 +2834,7 @@ import "./auth.js";
       if (bloque.childNodes.length === 1) bloque.appendChild(h("p", { class: "vacio", text: "Sin datos registrados en este periodo." }));
       salida.appendChild(bloque);
     });
+    if (conLectura) salida.appendChild(h("section", { class: "res-bloque res-glosario" }, [h("h3", { text: "Competencia lectora: qué significa cada dato" }), glosarioLectura()]));
   }
 
   // ---------------- Pruebas (registro de contenidos) ----------------

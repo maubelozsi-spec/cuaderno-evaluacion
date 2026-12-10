@@ -943,3 +943,55 @@ body { font-size: 14px; }
 .tabla-lectura thead th { padding: 2px 3px; font-size: .78rem; }
 .tabla-lec-ficha { font-size: .82rem; }
 .tabla-lec-ficha th, .tabla-lec-ficha td { padding: 4px 5px; }
+
+/* Lectura: barra de acciones, glosario e informe imprimible/PDF. */
+.lec-barra { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
+.lec-barra .nota-pie { margin: 2px 0; flex: 1; }
+.lec-acciones { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; flex-shrink: 0; }
+.lec-acciones .btn { padding: 5px 10px; font-size: .84rem; }
+.lec-detalles { margin-top: 8px; }
+.lec-glosario { font-size: .82rem; }
+.lec-glosario dl { margin: 6px 0; }
+.lec-glosario dt { font-weight: 800; margin-top: 6px; }
+.lec-glosario dd { margin: 1px 0 0 0; color: var(--texto-2); }
+.lec-glosario-tit { font-weight: 800; margin: 10px 0 4px; }
+.lec-rubrica th { width: 28px; text-align: center; background: var(--superficie-2); }
+.lec-rubrica td, .lec-rubrica th { padding: 4px 6px; font-size: .8rem; }
+
+.lec-pdf-lienzo { position: fixed; left: -10000px; top: 0; }
+.lec-doc { width: 1060px; background: #fff; color: #111; font-family: Inter, Arial, sans-serif; font-size: 11px; }
+.lec-pdf-cab { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #1f3a68; margin-bottom: 4px; }
+.lec-pdf-cab h1 { font-size: 17px; margin: 0 0 3px; color: #1f3a68; }
+.lec-pdf-cab p { margin: 0; font-size: 11px; }
+.lec-pdf-textos, .lec-pdf-nota { margin: 3px 0 5px; font-size: 10px; color: #333; }
+.lec-pdf-tabla { width: 100%; border-collapse: collapse; font-size: 10px; }
+.lec-pdf-tabla th, .lec-pdf-tabla td { border: 1px solid #999; padding: 1px 3px; text-align: center; height: 15px; }
+.lec-pdf-tabla thead th { background: #e4e8f1; }
+.lec-pdf-tabla td.lec-pdf-banda { font-size: 8.5px; white-space: nowrap; }
+.lec-pdf-tabla td.lec-pdf-ppm { font-weight: 800; }
+.lec-pdf-tabla .lec-pdf-media th, .lec-pdf-tabla .lec-pdf-media td { font-weight: 800; background: #f1f3f8; }
+.lec-pdf-tabla td.lec-delta-margen { color: #777; }
+.lec-doc .nota-sus, .lec-doc .nota-b, .lec-doc .nota-n, .lec-doc .nota-sb { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.lec-pdf-salto { break-before: page; page-break-before: always; padding-top: 4px; }
+.lec-pdf-rejilla { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; align-items: start; }
+.lec-pdf-bloque { break-inside: avoid; margin-bottom: 10px; }
+.lec-pdf-bloque h3, .lec-pdf-glosario h2 { font-size: 13px; margin: 0 0 4px; color: #1f3a68; }
+.lec-pdf-bloque p { margin: 2px 0; font-size: 10.5px; }
+.lec-pdf-glosario .lec-glosario { font-size: 10.5px; }
+.lec-pdf-glosario .lec-glosario dd { color: #222; }
+.lec-pdf-glosario .lec-rubrica { break-inside: avoid; }
+.lec-doc .lec-rubrica td, .lec-doc .lec-rubrica th { font-size: 10.5px; padding: 3px 5px; border: 1px solid #bbb; }
+.lec-pdf-glosario .lec-glosario { display: grid; grid-template-columns: 1.4fr 1fr; gap: 0 24px; align-items: start; }
+.lec-pdf-glosario .lec-glosario dl { margin: 0; }
+
+#impresion-lectura { display: none; }
+@page lectura { size: A4 landscape; margin: 8mm; }
+@media print {
+  body.imprimiendo-lectura { background: #fff; }
+  body.imprimiendo-lectura #app, body.imprimiendo-lectura #cargando, body.imprimiendo-lectura #acceso { display: none !important; }
+  body.imprimiendo-lectura #impresion-lectura { display: block; }
+  body.imprimiendo-lectura .lec-doc { page: lectura; width: 281mm; }
+}
+.res-glosario { break-before: auto; }
+.lec-pdf-h2, .lec-pdf-glosario h2 { font-size: 14px; margin: 0 0 6px; color: #1f3a68; border-bottom: 1px solid #1f3a68; }
+.lec-pdf-glosario .lec-glosario-tit { margin-top: 0; }
