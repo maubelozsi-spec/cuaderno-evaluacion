@@ -1497,6 +1497,15 @@ import "./auth.js";
       guardar("meta");
     }
     S.lectura.textos = S.lectura.textos || {};
+    // Corrección de transcripción (10-dic-2026): el n.º 23 leía 122, no 222.
+    // Solo se cambia si sigue el valor mal copiado; se hace una vez.
+    S.lectura.cambios = S.lectura.cambios || {};
+    if (!S.lectura.cambios.n23ini) {
+      var d23 = S.lectura.datos["23"];
+      if (d23 && d23.ini && d23.ini.ppm === "222") d23.ini.ppm = "122";
+      S.lectura.cambios.n23ini = true;
+      guardar("meta");
+    }
     return S.lectura;
   }
   function tomaLectura(n, id) {
