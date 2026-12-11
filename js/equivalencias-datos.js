@@ -1,0 +1,119 @@
+// ============================================================
+// Cuaderno de evaluación · equivalencias SdA → programa de refuerzo.
+//
+// Cada regla relaciona contenidos de los exámenes de las SdA
+// (js/pruebas.js o los cambiados en «Exámenes») con contenidos del
+// programa de refuerzo (js/refuerzo-datos.js: l1-l19, m1-m38).
+//
+// Se compara el TEXTO del contenido (sin tildes ni mayúsculas), no su
+// identificador: así sirven también para las SdA provisionales del 2.º y
+// 3.º trimestre cuando se ajusten, si el contenido se sigue llamando
+// parecido. La primera regla que encaja es la que vale: las concretas
+// (decimales, fracciones) van antes que las generales (sumas, restas).
+// Una regla con lista vacía significa «sin equivalente en el programa».
+//
+// El docente puede cambiar cualquier equivalencia en la app (Refuerzo →
+// «Tabla de equivalencias»); su cambio se guarda en el cuaderno y tiene
+// prioridad sobre esta tabla.
+//
+// La lectura (pestaña Lengua · lectura) también aporta datos:
+// PPM → l1, prosodia → l2, comprensión → l5 (ver CE_EQUIV_LECTURA).
+// ============================================================
+
+const CE_EQUIV = {
+  lengua: [
+    // Comprensión escrita
+    [/comprension lectora/, ["l4", "l5"]],
+    [/comprension: que necesita|localizar la fecha|ordenar los pasos|cuento \(inventado\) o noticia|como empieza una leyenda/, ["l5"]],
+    [/asociar dibujo y palabra|discriminar una palabra/, ["l3"]],
+    [/discontinuos|anuncio|cartel|comic|no verbal|sin palabras/, ["l6"]],
+    // Comprensión oral
+    [/comprension oral/, ["l15"]],
+    // Ortografía y acentuación
+    [/tildes de los hiatos/, ["l12"]],
+    [/dictado de palabras|letra a letra/, ["l11", "l13"]],
+    [/dictado/, ["l11", "l12"]],
+    [/silaba|agudas|llanas|esdrujulas|acentuacion|diptongo|hiato|con tilde|dos vocales juntas/, ["l12"]],
+    [/^ortografia$/, ["l11", "l12"]],
+    // Gramática: nombres, adjetivos y verbos (l14). Las demás clases de
+    // palabras y la sintaxis no están en el programa.
+    [/determinante|adverbio|preposicion|conjuncion|sujeto y predicado|voz activa|enunciado|interjeccion|signos de interrogacion/, []],
+    [/verbo|verbal|infinitivo|imperativo|gerundio|participio|conjugacion|formas simples|pasado y (al )?futuro|ayer o manana|uno o muchos/, ["l14"]],
+    [/sustantivo|adjetivo|genero y numero/, ["l14"]],
+    // Vocabulario: el programa solo recoge el uso del diccionario.
+    [/vocabulario|sinonimo|antonimo|contrari|prefijo|sufijo|familia de palabras|campo semantico/, ["l7"]],
+    // Textos
+    [/teatral/, ["l2", "l17"]],
+    [/debate|dialogo/, ["l8", "l17"]],
+    [/cuento y la novela|narracion|diario/, ["l8"]],
+    [/expositivo/, ["l4", "l9"]],
+    [/texto predictivo|argumentativo|instructivo|reportaje|noticia|leyenda/, ["l4"]],
+    [/poesia|haiku/, ["l2"]],
+    [/recursos poeticos|metafora|comparacion|hiperbole|lenguas de espana|literario/, []],
+  ],
+  mates: [
+    // Decimales, fracciones y porcentajes (antes que las operaciones generales)
+    [/decimales: leer|leer y escribir decimales/, ["m2"]],
+    [/ordenar decimales/, ["m4"]],
+    [/(suma|resta) de numeros decimales/, ["m9"]],
+    [/multiplicar decimales/, ["m10", "m14"]],
+    [/dividir decimales/, ["m14"]],
+    [/fraccion de una cantidad/, ["m18"]],
+    [/(suma|resta) de fracciones|operaciones combinadas con fracciones/, ["m15"]],
+    [/fraccion/, ["m7"]],
+    [/porcentaj|porcentual/, ["m19"]],
+    // Medida
+    [/unidades de tiempo/, ["m25"]],
+    [/longitud y capacidad|masa y superficie/, ["m23"]],
+    [/perimetro/, ["m29", "m31"]],
+    [/area de poligonos/, ["m31"]],
+    // Geometría
+    [/\bangulos?\b|esquina recta/, ["m30"]],
+    [/simetria|figuras planas/, ["m29"]],
+    [/linea recta/, ["m28"]],
+    [/cuerpos geometricos|desarrollo plano/, ["m33"]],
+    [/coordenadas|traslacion|giros|orientacion/, []],
+    // Números naturales
+    [/leer y escribir numeros|contar y escribir numeros|decenas y unidades/, ["m1"]],
+    [/descomposicion y valor de posicion/, ["m1", "m3"]],
+    [/comparar|recta numerica|redondeo|aproximacion/, ["m3"]],
+    [/multiplos|de 2 en 2|numeros pares/, ["m5"]],
+    [/divisores|primos|divisibilidad|multiplo y divisor|verdadero o falso|propiedades|jerarquia/, []],
+    // Operaciones con naturales
+    [/sumas|restas/, ["m8"]],
+    [/multiplicaciones|grupos iguales/, ["m12"]],
+    [/divisiones|repartir/, ["m11", "m13"]],
+    // Problemas
+    [/problema|descartar con pistas/, ["m21"]],
+  ],
+};
+
+// Nombres cortos de los contenidos del programa, para chips y tablas.
+const CE_REF_CORTO = {
+  l1: "Velocidad lectora (120 p/m)", l2: "Lectura expresiva", l3: "Proceso lector", l4: "Ideas principales",
+  l5: "Preguntas literales, inferidas y críticas", l6: "Símbolos, carteles, planos", l7: "Uso del diccionario",
+  l8: "Composición escrita (8-9 líneas)", l9: "Esquemas y resúmenes", l10: "Mensajes con TIC",
+  l11: "b, v y h", l12: "Reglas de acentuación", l13: "Limpieza y presentación", l14: "Nombres, adjetivos y verbos",
+  l15: "Comprensión oral", l16: "Descripción oral", l17: "Pronunciación y entonación", l18: "Explicar un texto oralmente",
+  l19: "Expresar emociones",
+  m1: "Naturales: leer y escribir", m2: "Decimales: leer y escribir", m3: "Naturales: comparar y ordenar",
+  m4: "Decimales: comparar y ordenar", m5: "Series progresivas", m6: "Series regresivas", m7: "Fracciones: leer y representar",
+  m8: "Sumas y restas (naturales)", m9: "Sumas y restas (decimales)", m10: "Multiplicar decimales",
+  m11: "Dividir entre 2 cifras", m12: "Multiplicaciones (naturales)", m13: "Dividir entre 3 cifras",
+  m14: "Multiplicar y dividir decimales", m15: "Operaciones con fracciones", m16: "Doble, triple y tercio",
+  m17: "× y : por 10, 100, 1000", m18: "Fracción de un número", m19: "Tanto por ciento", m20: "Potencias y raíces",
+  m21: "Problemas (hasta 2 operaciones)", m22: "Inventar problemas", m23: "Longitud, capacidad y masa",
+  m24: "Leer el reloj", m25: "Unidades de tiempo", m26: "Operar con tiempo", m27: "Dinero",
+  m28: "Paralelas y perpendiculares", m29: "Nociones geométricas y perímetro", m30: "Ángulos",
+  m31: "Áreas y perímetros", m32: "Circunferencia", m33: "Cuerpos geométricos", m34: "Tablas de datos",
+  m35: "Hacer gráficos", m36: "Interpretar gráficos", m37: "TIC para datos", m38: "Media aritmética",
+};
+
+// Datos de la pestaña Lengua · lectura que cuentan como evidencia.
+// «controla / en proceso / falla» con los mismos cortes que usa el
+// programa (120 p/m) y el registro de lectura (≤103: intervención).
+const CE_EQUIV_LECTURA = [
+  { ref: "l1", campo: "ppm", etq: "PPM", estado: function (v) { return v >= 120 ? 0 : v >= 104 ? 1 : 2; } },
+  { ref: "l2", campo: "pro", etq: "Prosodia", estado: function (v) { return v >= 4 ? 0 : v >= 3 ? 1 : 2; } },
+  { ref: "l5", campo: "com", etq: "Comprensión", estado: function (v) { return v >= 7 ? 0 : v >= 5 ? 1 : 2; } },
+];

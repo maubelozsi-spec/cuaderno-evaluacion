@@ -1109,3 +1109,29 @@ body { font-size: 14px; }
 .ref-medidas legend { font-weight: 800; font-size: .85rem; padding: 0 4px; }
 .ref-medidas-fila { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .88rem; }
 .ref-medidas .nota-pie { margin: 2px 0 0; }
+
+/* ---- Equivalencias SdA → refuerzo ---- */
+.ref-ev { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 2px; }
+.ref-ev-chip { font-size: .66rem; font-weight: 700; border-radius: 4px; padding: 0 4px; line-height: 1.45; cursor: help; white-space: nowrap; }
+.ref-ev-0 { background: var(--bien-bg); color: var(--bien-tx); }
+.ref-ev-1 { background: var(--suf-bg); color: var(--suf-tx); }
+.ref-ev-2 { background: var(--insuf-bg); color: var(--insuf-tx); }
+.ref-ev-otro { opacity: .42; }
+.ref-casilla.ref-sugerida { outline: 2px dashed var(--primario); outline-offset: -3px; }
+.ref-btn-prop { border-style: dashed; }
+.ref-sda-eq { color: var(--primario); font-size: .74rem; font-weight: 600; }
+.eq-vista .fila-titulo { flex-wrap: wrap; gap: 8px; }
+.eq-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@media (min-width: 1100px) { .eq-cols { grid-template-columns: minmax(0, 1fr) 320px; } }
+.eq-tabla { border-collapse: collapse; width: 100%; font-size: .86rem; }
+.eq-tabla th, .eq-tabla td { border: 1px solid var(--rejilla); padding: 4px 6px; vertical-align: top; }
+.eq-tabla thead th { background: var(--superficie-2); position: sticky; top: 0; z-index: 1; text-align: left; }
+.eq-donde { white-space: nowrap; color: var(--texto-2); font-size: .78rem; }
+.eq-chips { display: flex; flex-wrap: wrap; gap: 3px; }
+.eq-chip { display: inline-flex; align-items: center; gap: 2px; background: var(--primario-claro); border-radius: 12px; padding: 1px 4px 1px 8px; font-size: .8rem; }
+.eq-quitar { border: 0; background: transparent; cursor: pointer; font-weight: 800; color: var(--texto-2); padding: 0 4px; }
+.eq-acc { display: flex; align-items: center; gap: 6px; margin-top: 3px; flex-wrap: wrap; }
+.eq-sel { padding: 2px 4px; font-size: .78rem; max-width: 230px; }
+.eq-propia { font-size: .72rem; color: var(--primario); font-weight: 700; }
+.eq-huerfanos h3 { margin: 0 0 4px; font-size: .95rem; }
+.eq-huerfanos ul { padding-left: 18px; font-size: .84rem; }
