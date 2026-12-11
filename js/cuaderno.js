@@ -72,7 +72,7 @@ import "./auth.js";
 
   // Cada cuenta empieza con su cuaderno vacío.
   function estadoInicial() {
-    return { version: 1, grupo: "", alumnos: {}, registros: {}, plantillas: {}, medidas: {}, tutoria: {}, seneca: {}, tareas: [], practica: {}, plastica: null, lectura: null, refuerzo: {}, ultimaCopia: null };
+    return { version: 1, grupo: "", alumnos: {}, registros: {}, plantillas: {}, medidas: {}, tutoria: {}, seneca: {}, tareas: [], practica: {}, plastica: null, lectura: null, refuerzo: {}, equiv: {}, ultimaCopia: null };
   }
   var GRUPO_ORIGINAL = "5.º C · 2026-27";
 
@@ -86,6 +86,7 @@ import "./auth.js";
     s.tareas = s.tareas || [];
     s.practica = s.practica || {};
     s.refuerzo = s.refuerzo || {};
+    s.equiv = s.equiv || {};
     return s;
   }
 
@@ -114,6 +115,7 @@ import "./auth.js";
       s.practica = m.practica || {};
       s.plastica = m.plastica || null;
       s.lectura = m.lectura || null;
+      s.equiv = m.equiv || {};
       if (m.numAlumnos) s.numAlumnos = m.numAlumnos;
     }
     res[1].forEach(function (d) {
@@ -168,7 +170,7 @@ import "./auth.js";
     pendientes = {};
     var lote = writeBatch(db);
     claves.forEach(function (k) {
-      if (k === "meta") lote.set(base(), { grupo: S.grupo || "", numAlumnos: nAlumnos(), plantillas: S.plantillas, seneca: S.seneca || {}, tareas: S.tareas || [], practica: S.practica || {}, plastica: S.plastica || null, lectura: S.lectura || null, ultimaCopia: S.ultimaCopia || null, actualizado: serverTimestamp() });
+      if (k === "meta") lote.set(base(), { grupo: S.grupo || "", numAlumnos: nAlumnos(), plantillas: S.plantillas, seneca: S.seneca || {}, tareas: S.tareas || [], practica: S.practica || {}, plastica: S.plastica || null, lectura: S.lectura || null, equiv: S.equiv || {}, ultimaCopia: S.ultimaCopia || null, actualizado: serverTimestamp() });
       else lote.set(doc(base(), "alumnos", k), docAlumno(k));
     });
     guardando = true;
@@ -2011,6 +2013,166 @@ import "./auth.js";
     return 0;
   }
 
+  // ---- Equivalencias SdA → programa de refuerzo ----
+  // Reglas de js/equivalencias-datos.js; lo que cambie el docente
+  // (S.equiv[área][texto normalizado] = [ids]) tiene prioridad.
+  function normEq(t) {
+    return String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[«»]/g, "").replace(/\s+/g, " ").trim();
+  }
+  function reglaEq(area, contenido) {
+    var k = normEq(contenido);
+    var r = (typeof CE_EQUIV !== "undefined" && CE_EQUIV[area] || []).filter(function (x) { return x[0].test(k); })[0];
+    return r ? r[1].slice() : null;
+  }
+  function equivDe(area, contenido) {
+    var k = normEq(contenido);
+    var propio = S.equiv && S.equiv[area] && S.equiv[area][k];
+    if (propio) return { ids: propio.slice(), propia: true };
+    var r = reglaEq(area, contenido);
+    return { ids: r || [], propia: false, sinRegla: r === null };
+  }
+  function cortoRef(id) {
+    var c = typeof CE_REF_CORTO !== "undefined" && CE_REF_CORTO[id];
+    if (c) return c;
+    var it = itemsRefuerzo(id[0] === "l" ? "lengua" : "mates").filter(function (x) { return x.id === id; })[0];
+    return it ? it.t : id;
+  }
+  function trimDePn(pn) { return Math.ceil(pn / 3); }
+  var TOMAS_TRIM = { 1: ["t1", "ini"], 2: ["t2"], 3: ["t3"] };
+  // Evidencias por contenido del programa: {idRef: [{t, pn, texto, estado, etq}]}
+  // estado 0 controla, 1 en proceso, 2 falla (como en Ev. SdA).
+  function evidenciasRef(n, area) {
+    var ix = {};
+    function add(id, e) { (ix[id] = ix[id] || []).push(e); }
+    for (var pn = 1; pn <= CE_PRUEBAS[area].length; pn++) {
+      var r = leerReg(n, area, pn);
+      if (!r || r.np || !r.items) continue;
+      plantilla(area, pn, versionDe(n, area, pn)).forEach(function (it) {
+        var e = estadoItem(r, it.id);
+        if (e === null) return;
+        equivDe(area, it.contenido).ids.forEach(function (id) {
+          add(id, { t: trimDePn(pn), pn: pn, texto: it.contenido, estado: e, etq: "S" + pn });
+        });
+      });
+    }
+    if (area === "lengua" && typeof CE_EQUIV_LECTURA !== "undefined") {
+      [1, 2, 3].forEach(function (t) {
+        CE_EQUIV_LECTURA.forEach(function (q) {
+          for (var i = 0; i < TOMAS_TRIM[t].length; i++) {
+            var v = num(tomaLectura(n, TOMAS_TRIM[t][i])[q.campo]);
+            if (v === null) continue;
+            add(q.ref, { t: t, pn: 0, texto: "Lectura (" + (TOMAS_TRIM[t][i] === "ini" ? "ev. inicial" : t + ".º trim.") + "): " + q.etq + " " + fmt(v), estado: q.estado(v), etq: q.etq === "PPM" ? fmt(v) + " p/m" : q.etq.slice(0, 4) + ". " + fmt(v) });
+            break;
+          }
+        });
+      });
+    }
+    return ix;
+  }
+  var NOMBRE_ESTADO = ["Lo controla", "En proceso", "Lo falla"];
+  var MARCA_ESTADO = ["✓", "~", "✗"];
+  // Propuesta I/P/C con las evidencias de un trimestre: media de logro
+  // (controla 1, en proceso 0,5, falla 0): ≥ 0,75 C · ≥ 0,4 P · menos, I.
+  function propuestaRef(evs, t) {
+    var v = (evs || []).filter(function (e) { return e.t === t; }).map(function (e) { return valorLogro(e.estado); });
+    if (!v.length) return null;
+    var m = v.reduce(function (a, b) { return a + b; }, 0) / v.length;
+    return m >= 0.75 ? "C" : m >= 0.4 ? "P" : "I";
+  }
+  function chipsEvidencia(evs, trim) {
+    if (!evs || !evs.length) return null;
+    return h("div", { class: "ref-ev" }, evs.map(function (e) {
+      return h("span", {
+        class: "ref-ev-chip ref-ev-" + e.estado + (e.t === trim ? "" : " ref-ev-otro"),
+        title: (e.pn ? "SdA " + e.pn + " · " : "") + e.texto + " · " + NOMBRE_ESTADO[e.estado] + (e.t === trim ? "" : " (" + e.t + ".º trimestre)"),
+        text: e.etq + " " + MARCA_ESTADO[e.estado],
+      });
+    }));
+  }
+
+  // Editor de la tabla de equivalencias (sustituye a la vista de seguimiento).
+  function vistaEquivalencias(area) {
+    var filas = {}, orden = [];
+    CE_PRUEBAS[area].forEach(function (p) {
+      ["ordinaria", "acs"].forEach(function (v) {
+        plantilla(area, p.n, v).forEach(function (it) {
+          var k = normEq(it.contenido);
+          if (!filas[k]) { filas[k] = { texto: it.contenido, donde: [], eje: it.eje }; orden.push(k); }
+          var etq = p.n + (v === "acs" ? " ACS" : "");
+          if (filas[k].donde.indexOf(etq) < 0) filas[k].donde.push(etq);
+        });
+      });
+    });
+    var items = itemsRefuerzo(area);
+    var usados = {};
+    var tb = h("tbody");
+    orden.forEach(function (k) {
+      var f = filas[k];
+      var celda = h("td", { class: "eq-ref" });
+      function pintarCelda() {
+        vaciar(celda);
+        var q = equivDe(area, f.texto);
+        q.ids.forEach(function (id) { usados[id] = true; });
+        var chips = h("div", { class: "eq-chips" }, q.ids.length ? q.ids.map(function (id) {
+          return h("span", { class: "eq-chip", title: items.filter(function (x) { return x.id === id; })[0].t }, [cortoRef(id), h("button", {
+            type: "button", class: "eq-quitar", "aria-label": "Quitar " + cortoRef(id), text: "×",
+            onclick: function () { guardarEq(q.ids.filter(function (x) { return x !== id; })); },
+          })]);
+        }) : [h("span", { class: "nota-pie", text: "Sin equivalente en el programa" })]);
+        var sel = opciones(h("select", { class: "campo eq-sel", "aria-label": "Añadir contenido del programa a «" + f.texto + "»", onchange: function (e) {
+          if (e.target.value) guardarEq(q.ids.concat([e.target.value]));
+        } }), [{ v: "", t: "+ Añadir…" }].concat(items.filter(function (x) { return q.ids.indexOf(x.id) < 0; }).map(function (x) { return { v: x.id, t: cortoRef(x.id) }; })), "");
+        celda.appendChild(chips);
+        celda.appendChild(h("div", { class: "eq-acc" }, [sel, q.propia ? h("button", { type: "button", class: "btn-enlace", text: "Volver a la propuesta", title: "Propuesta inicial: " + ((reglaEq(area, f.texto) || []).map(cortoRef).join(", ") || "sin equivalente"), onclick: function () {
+          delete S.equiv[area][k]; guardar("meta"); pintarCelda(); pintarHuerfanos();
+        } }) : null, q.propia ? h("span", { class: "eq-propia", text: "cambiada por ti" }) : null]));
+      }
+      function guardarEq(ids) {
+        S.equiv[area] = S.equiv[area] || {};
+        S.equiv[area][k] = ids;
+        guardar("meta"); pintarCelda(); pintarHuerfanos();
+      }
+      pintarCelda();
+      tb.appendChild(h("tr", {}, [
+        h("td", { class: "eq-sda", title: etiquetaEje(area, f.eje) }, [f.texto]),
+        h("td", { class: "eq-donde", text: f.donde.join(", ") }),
+        celda,
+      ]));
+    });
+    var huerf = h("div", { class: "eq-huerfanos" });
+    function pintarHuerfanos() {
+      usados = {};
+      orden.forEach(function (k) { equivDe(area, filas[k].texto).ids.forEach(function (id) { usados[id] = true; }); });
+      if (area === "lengua") (typeof CE_EQUIV_LECTURA !== "undefined" ? CE_EQUIV_LECTURA : []).forEach(function (q) { usados[q.ref] = true; });
+      var sin = items.filter(function (x) { return !usados[x.id]; });
+      vaciar(huerf).appendChild(h("h3", { text: "Contenidos del programa que ninguna SdA evalúa (" + sin.length + ")" }));
+      huerf.appendChild(h("p", { class: "nota-pie", text: "Estos se valoran solo por observación directa: la app no tiene datos de examen para ellos." }));
+      huerf.appendChild(h("ul", {}, sin.map(function (x) { return h("li", { text: x.t }); })));
+      if (area === "lengua") huerf.appendChild(h("p", { class: "nota-pie", text: "Además, la pestaña «Lengua · lectura» aporta datos a: " + CE_EQUIV_LECTURA.map(function (q) { return cortoRef(q.ref) + " (" + q.etq + ")"; }).join(", ") + ". PPM: ≥120 lo controla, 104-119 en proceso, ≤103 lo falla. Prosodia: 4 / 3 / 1-2. Comprensión: ≥7 / 5-6,9 / <5." }));
+    }
+    pintarHuerfanos();
+    var areaSeg = h("div", { class: "seg", role: "tablist", "aria-label": "Área" });
+    CE_AREAS.forEach(function (a) {
+      areaSeg.appendChild(h("button", { type: "button", role: "tab", class: "seg-btn" + (area === a.id ? " activo" : ""), text: a.label, onclick: function () { UI.refArea = a.id; pintar(); } }));
+    });
+    main.classList.remove("vista-fija");
+    main.appendChild(h("section", { class: "tarjeta eq-vista" }, [
+      h("div", { class: "fila-titulo" }, [
+        h("h2", { text: "Tabla de equivalencias · " + nombreArea(area) }),
+        areaSeg,
+        h("button", { type: "button", class: "btn btn-primario", text: "← Volver al seguimiento", onclick: function () { UI.refEquiv = false; pintar(); } }),
+      ]),
+      h("p", { class: "nota-pie", text: "Cada contenido de los exámenes de las SdA (ordinaria y ACS) y el contenido del programa de refuerzo con el que se relaciona. Es una propuesta: cámbiala donde no estés de acuerdo; tu cambio vale para todas las SdA en las que aparezca ese mismo contenido y se guarda en tu cuaderno. Los contenidos que añadas o cambies en «Exámenes» reciben una propuesta automática por su texto; revísalos aquí." }),
+      h("div", { class: "eq-cols" }, [
+        h("div", { class: "eq-tabla-caja" }, [h("table", { class: "eq-tabla" }, [
+          h("thead", {}, [h("tr", {}, [h("th", { text: "Contenido del examen de la SdA" }), h("th", { text: "SdA" }), h("th", { text: "Contenido del programa de refuerzo" })])]),
+          tb,
+        ])]),
+        huerf,
+      ]),
+    ]));
+  }
+
   // Columna de consulta en Refuerzo: lo que falla y lo que está en proceso
   // en cada SdA del área (marcas de «Ev. SdA»), para valorar el programa
   // viendo a la vez los fallos. Solo lectura; no lee ni escribe en la nube.
@@ -2039,7 +2201,11 @@ import "./auth.js";
           if (!arr.length) return null;
           return h("div", { class: "ref-sda-bloque" }, [
             h("div", { class: "ref-sda-etq " + clase, text: etq }),
-            h("ul", {}, arr.map(function (d) { return h("li", { title: etiquetaEje(area, d.item.eje), text: d.item.contenido }); })),
+            h("ul", {}, arr.map(function (d) {
+              var q = equivDe(area, d.item.contenido).ids;
+              return h("li", { title: etiquetaEje(area, d.item.eje) }, [d.item.contenido,
+                h("span", { class: "ref-sda-eq", text: q.length ? " → " + q.map(cortoRef).join(" · ") : " → (no está en el programa)" })]);
+            })),
           ]);
         }
         var det = h("details", { class: "ref-sda", open: t === trim && (dif.length || (r && r.notas)) ? "" : null }, [
@@ -2062,8 +2228,9 @@ import "./auth.js";
   }
 
   function vistaRefuerzo() {
-    main.classList.add("vista-fija");
     var area = UI.refArea || "lengua";
+    if (UI.refEquiv) { vistaEquivalencias(area); return; }
+    main.classList.add("vista-fija");
     var lista = enRefuerzo(area);
     var n = UI.refAlumno && lista.indexOf(UI.refAlumno) >= 0 ? UI.refAlumno : lista[0];
     var trim = UI.refTrim || 1;
@@ -2136,6 +2303,7 @@ import "./auth.js";
     }
 
     var R = refuerzoDe(n, area, true);
+    var EV = evidenciasRef(n, area);
     var msg = h("span", { class: "nota-pie", role: "status" });
     function campo(etq, clave, tipo, ph) {
       return h("label", { class: "ref-campo" }, [h("span", { text: etq }), h("input", {
@@ -2163,10 +2331,12 @@ import "./auth.js";
     var tb = h("tbody");
     var celdas = {};
     function pintarCelda(id, t) {
+      var sug = t === trim && !(R.v[id] && R.v[id][t]) ? propuestaRef(EV[id], t) : null;
       VALORES_REF.forEach(function (vr) {
         var b = celdas[id + t + vr.v];
         var on = R.v[id] && R.v[id][t] === vr.v;
-        b.className = "ref-casilla ref-" + vr.v + (on ? " marcada" : "");
+        b.className = "ref-casilla ref-" + vr.v + (on ? " marcada" : "") + (sug === vr.v ? " ref-sugerida" : "");
+        b.title = sug === vr.v ? "Propuesta según las SdA de este trimestre: " + vr.t : "";
         b.textContent = on ? "✓" : "";
         b.setAttribute("aria-pressed", on ? "true" : "false");
       });
@@ -2175,7 +2345,7 @@ import "./auth.js";
       bl.items.forEach(function (it, i) {
         var fila = h("tr", {}, [
           i === 0 ? h("th", { rowspan: String(bl.items.length), class: "ref-bloque", text: bl.bloque }) : null,
-          h("td", { class: "ref-item", text: it.t }),
+          h("td", { class: "ref-item" }, [it.t, chipsEvidencia(EV[it.id], trim)]),
         ]);
         [1, 2, 3].forEach(function (t) {
           VALORES_REF.forEach(function (vr) {
@@ -2219,7 +2389,14 @@ import "./auth.js";
       h("span", { class: "acciones-etq", text: "Marcar todo en el " + trim + ".º trimestre:" }),
     ].concat(VALORES_REF.map(function (vr) {
       return h("button", { type: "button", class: "btn ref-btn-" + vr.v, text: vr.v + " · " + vr.t, onclick: function () { marcarTodo(vr.v); } });
-    })).concat([h("button", { type: "button", class: "btn", text: "Quitar marcas", onclick: function () { if (confirm("¿Quitar todas las marcas del " + trim + ".º trimestre?")) marcarTodo(null); } })]));
+    })).concat([h("button", { type: "button", class: "btn", text: "Quitar marcas", onclick: function () { if (confirm("¿Quitar todas las marcas del " + trim + ".º trimestre?")) marcarTodo(null); } }),
+      h("button", { type: "button", class: "btn ref-btn-prop", text: "Proponer según SdA", title: "Rellena solo las casillas vacías del " + trim + ".º trimestre con la propuesta (recuadro de puntos). Lo ya marcado no se toca.", onclick: function () {
+        var cambios = itemsRefuerzo(area).filter(function (it) { return !(R.v[it.id] && R.v[it.id][trim]) && propuestaRef(EV[it.id], trim); });
+        if (!cambios.length) { alert("No hay propuestas para casillas vacías en el " + trim + ".º trimestre: o ya están marcadas, o no hay SdA evaluadas de ese trimestre con contenidos relacionados."); return; }
+        if (!confirm("Se marcarán " + cambios.length + " contenidos vacíos del " + trim + ".º trimestre con la propuesta según las SdA. Revísalos después: es una ayuda, no una valoración. ¿Seguir?")) return;
+        cambios.forEach(function (it) { R.v[it.id] = R.v[it.id] || {}; R.v[it.id][trim] = propuestaRef(EV[it.id], trim); pintarCelda(it.id, trim); });
+        pintarDecisiones(); guardar(n);
+      } })]));
 
     // Columna derecha: decisión de cada trimestre.
     var decis = h("div", { class: "col-scroll" });
@@ -2260,10 +2437,11 @@ import "./auth.js";
       h("div", { class: "fila-titulo" }, [
         h("h2", { text: "Seguimiento del programa de refuerzo trimestral · " + nombreArea(area) + " · n.º " + n }),
         areaSeg,
+        h("button", { type: "button", class: "btn", text: "Tabla de equivalencias", title: "Qué contenido de las SdA corresponde a cada contenido del programa (puedes cambiarlo)", onclick: function () { UI.refEquiv = true; pintar(); } }),
       ]),
       datos,
       h("div", { class: "fila-titulo ref-fila-trim" }, [trimSeg, barra]),
-      h("p", { class: "nota-pie", text: "I = Iniciado · P = En proceso · C = Conseguido. Pulsa una casilla para marcarla y otra vez para quitarla. Puedes marcar cualquier trimestre; el seleccionado se resalta y es el que usa «Marcar todo»." }),
+      h("p", { class: "nota-pie", text: "I = Iniciado · P = En proceso · C = Conseguido. Pulsa una casilla para marcarla y otra vez para quitarla. Bajo cada contenido, lo que dicen las SdA relacionadas (S1 = SdA 1; ✗ lo falla, ~ en proceso, ✓ lo controla; atenuadas las de otros trimestres). La casilla con recuadro de puntos es la propuesta según las SdA del trimestre." }),
       h("div", { class: "col-scroll" }, [tabla]),
     ]);
     var colC = h("section", { class: "col ref-col-c" }, [
@@ -3556,7 +3734,7 @@ import "./auth.js";
   function exportar() {
     S.ultimaCopia = new Date().toISOString();
     guardar("meta");
-    var copia = { version: S.version, exportado: S.ultimaCopia, grupo: S.grupo || "", numAlumnos: nAlumnos(), alumnos: S.alumnos, registros: S.registros, plantillas: S.plantillas, medidas: S.medidas, tutoria: S.tutoria, refuerzo: S.refuerzo || {}, seneca: S.seneca, tareas: S.tareas, practica: S.practica, plastica: S.plastica, lectura: S.lectura || null, ultimaCopia: S.ultimaCopia };
+    var copia = { version: S.version, exportado: S.ultimaCopia, grupo: S.grupo || "", numAlumnos: nAlumnos(), alumnos: S.alumnos, registros: S.registros, plantillas: S.plantillas, medidas: S.medidas, tutoria: S.tutoria, refuerzo: S.refuerzo || {}, seneca: S.seneca, tareas: S.tareas, practica: S.practica, plastica: S.plastica, lectura: S.lectura || null, equiv: S.equiv || {}, ultimaCopia: S.ultimaCopia };
     var blob = new Blob([JSON.stringify(copia, null, 1)], { type: "application/json" });
     var a = h("a", { href: URL.createObjectURL(blob), download: "cuaderno-evaluacion-" + S.ultimaCopia.slice(0, 10) + ".json" });
     document.body.appendChild(a);
