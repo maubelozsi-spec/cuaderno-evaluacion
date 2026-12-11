@@ -2011,6 +2011,56 @@ import "./auth.js";
     return 0;
   }
 
+  // Columna de consulta en Refuerzo: lo que falla y lo que está en proceso
+  // en cada SdA del área (marcas de «Ev. SdA»), para valorar el programa
+  // viendo a la vez los fallos. Solo lectura; no lee ni escribe en la nube.
+  function columnaFallosSdA(n, area, trim) {
+    var cuerpo = h("div", { class: "col-scroll ref-sda-lista" });
+    var totF = 0, totP = 0;
+    [1, 2, 3].forEach(function (t) {
+      cuerpo.appendChild(h("div", { class: "ref-sda-trim" + (t === trim ? " ref-sda-trim-sel" : ""), text: t + ".º trimestre" }));
+      pruebasDeTrimestre(t).forEach(function (pn) {
+        var r = leerReg(n, area, pn);
+        var meta = metaPrueba(area, pn);
+        var dif = dificultades(n, area, pn);
+        var falla = dif.filter(function (d) { return d.estado === 2; });
+        var proceso = dif.filter(function (d) { return d.estado === 1; });
+        totF += falla.length; totP += proceso.length;
+        var x = notaEfectiva(r);
+        var resumen = [];
+        if (r && r.np) resumen.push(h("span", { class: "pill pill-np", text: "NP" }));
+        else if (x !== null) resumen.push(h("span", { class: "pill " + nivelNota(x), text: fmt(x) }));
+        if (falla.length) resumen.push(h("span", { class: "pill nota-insuf", text: falla.length + " falla" }));
+        if (proceso.length) resumen.push(h("span", { class: "pill pill-dif", text: proceso.length + " en proceso" }));
+        var evaluada = evaluado(r);
+        if (!evaluada && !(r && r.np)) resumen.push(h("span", { class: "nota-pie", text: "sin evaluar" }));
+        else if (evaluada && !dif.length && cuentaMarcas(r).total) resumen.push(h("span", { class: "pill pill-ok", text: "lo controla todo" }));
+        function lista(arr, clase, etq) {
+          if (!arr.length) return null;
+          return h("div", { class: "ref-sda-bloque" }, [
+            h("div", { class: "ref-sda-etq " + clase, text: etq }),
+            h("ul", {}, arr.map(function (d) { return h("li", { title: etiquetaEje(area, d.item.eje), text: d.item.contenido }); })),
+          ]);
+        }
+        var det = h("details", { class: "ref-sda", open: t === trim && (dif.length || (r && r.notas)) ? "" : null }, [
+          h("summary", {}, [h("strong", { text: etqPn(pn) }), " ", h("span", { class: "ref-sda-tit", text: meta.titulo }), h("span", { class: "resumen-pills" }, resumen)]),
+          lista(falla, "ref-sda-falla", "Lo falla"),
+          lista(proceso, "ref-sda-proceso", "En proceso"),
+          r && r.notas ? h("p", { class: "ref-sda-notas", text: "Anotación: " + r.notas }) : null,
+          h("button", { type: "button", class: "btn-enlace", text: "Abrir esta SdA en la ficha →", onclick: function () {
+            UI.alumno = n; UI.area = area; UI.sda = pn; irA("individual");
+          } }),
+        ]);
+        cuerpo.appendChild(det);
+      });
+    });
+    return h("section", { class: "col ref-col-s" }, [
+      h("h3", { text: "Lo que falla en las SdA" }),
+      h("p", { class: "nota-pie", text: "En el curso: " + totF + " que falla · " + totP + " en proceso. Se marca en «Ev. SdA»; aquí solo se consulta.", title: "Se abren solas las SdA del trimestre que estás valorando. Pulsa el título de cualquier SdA para abrirla o cerrarla." }),
+      cuerpo,
+    ]);
+  }
+
   function vistaRefuerzo() {
     main.classList.add("vista-fija");
     var area = UI.refArea || "lengua";
@@ -2234,7 +2284,7 @@ import "./auth.js";
       ]),
       decis,
     ]);
-    main.appendChild(h("div", { class: "ficha-refuerzo" }, [colA, colB, colC]));
+    main.appendChild(h("div", { class: "ficha-refuerzo ficha-refuerzo-4" }, [colA, colB, columnaFallosSdA(n, area, trim), colC]));
   }
 
   // Documento imprimible (A4 vertical), con el formato del modelo del centro.
