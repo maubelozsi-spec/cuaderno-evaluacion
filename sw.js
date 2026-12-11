@@ -4,7 +4,7 @@
 // (no hay riesgo de quedarse con una versión antigua); sin conexión se
 // sirve la copia guardada. Las llamadas a Firestore no pasan por aquí:
 // Firestore tiene su propia caché local (js/firebase-init.js).
-const CACHE = "cuaderno-v6";
+const CACHE = "cuaderno-v7";
 const BASE = [
   "./", "index.html", "manifest.webmanifest",
   "img/icon-192.png", "img/icon-512.png",
