@@ -1003,7 +1003,8 @@ body { font-size: 14px; }
 }
 .ref-col-a, .ref-col-b, .ref-col-c, .ref-col-s { display: flex; flex-direction: column; min-height: 0; }
 @media (min-width: 1100px) {
-  .vista-fija .ficha-refuerzo-4 { grid-template-columns: 150px minmax(0, 1fr) minmax(230px, 26%) 250px; }
+  .vista-fija .ficha-refuerzo-4 { grid-template-columns: 120px minmax(0, 1fr) minmax(220px, 21%) 225px; }
+  .vista-fija .ficha-refuerzo-3 { grid-template-columns: 120px minmax(0, 1fr) 250px; }
 }
 .ref-col-s h3 { margin: 0 0 4px; }
 .ficha-refuerzo-4 .ref-datos { grid-template-columns: 1fr 1fr; }
@@ -1093,7 +1094,10 @@ body { font-size: 14px; }
 .ref-pdf-dec td.ref-pdf-x { width: auto; text-align: center; vertical-align: middle; }
 .ref-pdf-dec td.ref-pdf-obs { width: 45%; white-space: pre-wrap; }
 .ref-pdf-ley { margin: 3px 0 6px; font-weight: 700; white-space: pre; }
+.ref-pdf-ev { font-size: 8px; font-style: italic; color: #333; margin-top: 1px; }
+.ref-pdf-ley-ev { margin: -4px 0 6px; font-size: 8.5px; font-style: italic; color: #333; }
 .ref-pdf-firma { margin: 10px 0 0; }
+.ref-pdf-final { break-inside: avoid; page-break-inside: avoid; }
 .ref-pdf-salto { break-before: page; page-break-before: always; }
 #impresion-refuerzo { display: none; }
 @page refuerzo { size: A4 portrait; margin: 10mm; }
@@ -1135,3 +1139,25 @@ body { font-size: 14px; }
 .eq-propia { font-size: .72rem; color: var(--primario); font-weight: 700; }
 .eq-huerfanos h3 { margin: 0 0 4px; font-size: .95rem; }
 .eq-huerfanos ul { padding-left: 18px; font-size: .84rem; }
+
+/* Refuerzo: la tabla de valoración manda */
+.ref-cab { gap: 6px; flex-wrap: wrap; align-items: center; }
+.ref-cab h2 { font-size: 1rem; margin: 0 auto 0 0; }
+.ref-btn-eq { padding: 4px 9px; font-size: .8rem; }
+.ref-datos-det { margin: 4px 0; font-size: .85rem; }
+.ref-datos-det summary { cursor: pointer; }
+.ref-datos-det .ref-datos { margin-top: 4px; }
+.ref-fila-trim { margin: 2px 0; align-items: center; }
+.ref-fila-trim .seg-btn { padding: 4px 10px; }
+.ref-barra .btn { padding: 3px 9px; font-size: .8rem; min-height: 0; }
+.ref-ayuda { margin: 2px 0 4px; font-size: .76rem; }
+.ref-col-b .ref-tabla { font-size: .9rem; }
+.ref-col-b .ref-tabla td.ref-item { line-height: 1.3; padding: 4px 6px; }
+.ref-col-b .ref-tabla td.ref-td { width: 32px; }
+.ref-col-b .ref-casilla { width: 31px; height: 30px; font-size: 1rem; }
+.ref-col-b .ref-tabla .ref-bloque { width: 74px; font-size: .68rem; }
+.ref-col-b .ref-tabla thead tr:nth-child(2) th { top: 25px; }
+.ref-col-a h3 { font-size: .95rem; }
+.ref-col-a .ref-anadir-fila { flex-direction: column; }
+.ref-col-c .ref-acciones .btn { padding: 4px 8px; font-size: .8rem; }
+.ref-col-c .ref-opciones { font-size: .8rem; }
