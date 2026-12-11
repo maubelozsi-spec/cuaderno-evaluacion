@@ -1050,6 +1050,9 @@ body { font-size: 14px; }
 
 /* Documento del programa de refuerzo (PDF / impresión, A4 vertical). */
 .ref-doc { width: 718px; background: #fff; color: #000; font-family: Calibri, Carlito, Arial, sans-serif; font-size: 10.5px; }
+.ref-pdf-logos { display: flex; justify-content: space-between; align-items: center; height: 56px; margin: 0 0 6px; }
+.ref-pdf-logo-junta { height: 50px; width: auto; }
+.ref-pdf-logo-centro { height: 54px; width: auto; }
 .ref-doc h1 { font-size: 15px; text-align: center; margin: 0 0 2px; }
 .ref-pdf-sub { text-align: center; font-weight: 700; font-size: 11px; margin: 0 0 8px; }
 .ref-doc h2 { font-size: 12px; margin: 10px 0 4px; text-decoration: underline; }
@@ -1075,10 +1078,10 @@ body { font-size: 14px; }
 #impresion-refuerzo { display: none; }
 @page refuerzo { size: A4 portrait; margin: 10mm; }
 @media print {
-  body.imprimiendo-refuerzo { background: #fff; }
+  body.imprimiendo-refuerzo { background: #fff; page: refuerzo; }
   body.imprimiendo-refuerzo #app, body.imprimiendo-refuerzo #cargando, body.imprimiendo-refuerzo #acceso { display: none !important; }
   body.imprimiendo-refuerzo #impresion-refuerzo { display: block; }
-  body.imprimiendo-refuerzo .ref-doc { page: refuerzo; width: 190mm; }
+  body.imprimiendo-refuerzo .ref-doc { width: 190mm; }
   body.imprimiendo-refuerzo .ref-pdf-on, body.imprimiendo-refuerzo .ref-pdf-tabla thead th, body.imprimiendo-refuerzo .ref-pdf-dec thead th, body.imprimiendo-refuerzo .ref-pdf-cab th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .ref-pdf-tabla tr, .ref-pdf-dec tr { break-inside: avoid; }
 }

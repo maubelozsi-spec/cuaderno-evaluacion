@@ -2290,6 +2290,10 @@ import "./auth.js";
       ]);
       var lugar = "En La Cañada, a " + new Date().toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }) + ".";
       return h("div", { class: "ref-pdf-alumno" + (idx ? " ref-pdf-salto" : "") }, [
+        h("div", { class: "ref-pdf-logos" }, [
+          h("img", { src: LOGO_JUNTA, alt: "Junta de Andalucía. Consejería de Desarrollo Educativo y Formación Profesional", class: "ref-pdf-logo-junta" }),
+          h("img", { src: LOGO_CENTRO, alt: "CEIP San Indalecio", class: "ref-pdf-logo-centro" }),
+        ]),
         h("h1", { text: "SEGUIMIENTO DEL PROGRAMA DE REFUERZO TRIMESTRAL" }),
         h("p", { class: "ref-pdf-sub", text: P.titulo.toUpperCase() + " · " + P.area.toUpperCase() }),
         cab,
@@ -2322,7 +2326,13 @@ import "./auth.js";
     }
     return cargaDocx;
   }
-  function wordRefuerzo(D, area, ns) {
+  // Logotipos en bytes para incrustarlos en el Word.
+  function bytesLogos() {
+    return Promise.all([LOGO_JUNTA, LOGO_CENTRO].map(function (u) {
+      return fetch(u).then(function (r) { if (!r.ok) throw new Error("logo"); return r.arrayBuffer(); });
+    })).then(function (b) { return { junta: b[0], centro: b[1] }; }, function () { return null; });
+  }
+  function wordRefuerzo(D, area, ns, logos) {
     var P = CE_REFUERZO[area];
     var FUENTE = "Calibri";
     var B = { style: D.BorderStyle.SINGLE, size: 4, color: "000000" };
@@ -2344,7 +2354,7 @@ import "./auth.js";
         children: hijos, columnSpan: o.span, verticalMerge: o.vm, shading: o.sh, borders: BORDES,
         width: o.w ? { size: o.w, type: D.WidthType.DXA } : undefined,
         verticalAlign: o.va || D.VerticalAlign.CENTER,
-        margins: { top: 30, bottom: 30, left: 70, right: 70 },
+        margins: { top: o.mv != null ? o.mv : 30, bottom: o.mv != null ? o.mv : 30, left: 70, right: 70 },
       });
     }
     var C = D.AlignmentType.CENTER;
@@ -2352,7 +2362,20 @@ import "./auth.js";
     var hijosDoc = [];
     ns.forEach(function (n, idx) {
       var R = refuerzoDe(n, area) || { v: {}, decision: {}, obs: {} };
-      hijosDoc.push(par([txt("SEGUIMIENTO DEL PROGRAMA DE REFUERZO TRIMESTRAL", { b: true, size: 28 })], { al: C, salto: idx > 0, despues: 40 }));
+      if (logos) {
+        // Junta a la izquierda y colegio a la derecha, como en el papel del centro.
+        var SIN = { style: D.BorderStyle.NONE, size: 0, color: "FFFFFF" };
+        var SINB = { top: SIN, bottom: SIN, left: SIN, right: SIN };
+        hijosDoc.push(new D.Table({
+          width: { size: ANCHO, type: D.WidthType.DXA }, columnWidths: [ANCHO / 2, ANCHO / 2],
+          borders: { top: SIN, bottom: SIN, left: SIN, right: SIN, insideHorizontal: SIN, insideVertical: SIN },
+          rows: [new D.TableRow({ children: [
+            new D.TableCell({ borders: SINB, width: { size: ANCHO / 2, type: D.WidthType.DXA }, children: [new D.Paragraph({ pageBreakBefore: idx > 0, children: [new D.ImageRun({ data: logos.junta, transformation: { width: 66, height: 47 } })] })] }),
+            new D.TableCell({ borders: SINB, width: { size: ANCHO / 2, type: D.WidthType.DXA }, children: [new D.Paragraph({ alignment: D.AlignmentType.RIGHT, children: [new D.ImageRun({ data: logos.centro, transformation: { width: 56, height: 50 } })] })] }),
+          ] })],
+        }));
+      }
+      hijosDoc.push(par([txt("SEGUIMIENTO DEL PROGRAMA DE REFUERZO TRIMESTRAL", { b: true, size: 28 })], { al: C, salto: idx > 0 && !logos, antes: logos ? 20 : 0, despues: 40 }));
       hijosDoc.push(par([txt(P.titulo.toUpperCase() + " · " + P.area.toUpperCase(), { b: true, size: 20 })], { al: C, despues: 120 }));
       var w1 = 3600, w2 = 2633, w3 = 1600, w4 = 2633;
       function filaCab(etq, valor, etq2, valor2) {
@@ -2384,13 +2407,13 @@ import "./auth.js";
       P.bloques.forEach(function (bl) {
         bl.items.forEach(function (it, i) {
           var cel = [
-            celda(i === 0 ? bl.bloque : "", { b: true, al: C, size: 16, w: wB, vm: i === 0 ? D.VerticalMergeType.RESTART : D.VerticalMergeType.CONTINUE }),
-            celda(it.t, { size: 17, w: wI }),
+            celda(i === 0 ? bl.bloque : "", { b: true, al: C, size: 16, w: wB, mv: 10, vm: i === 0 ? D.VerticalMergeType.RESTART : D.VerticalMergeType.CONTINUE }),
+            celda(it.t, { size: 17, w: wI, mv: 10 }),
           ];
           [1, 2, 3].forEach(function (t) {
             VALORES_REF.forEach(function (vr) {
               var on = R.v[it.id] && R.v[it.id][t] === vr.v;
-              cel.push(celda(on ? "X" : "", { b: true, al: C, w: wX, sh: on ? GRIS_CLARO : undefined }));
+              cel.push(celda(on ? "X" : "", { b: true, al: C, w: wX, mv: 10, sh: on ? GRIS_CLARO : undefined }));
             });
           });
           filas.push(new D.TableRow({ cantSplit: true, children: cel }));
@@ -2432,7 +2455,8 @@ import "./auth.js";
     msg.textContent = "Preparando el Word…";
     try {
       var D = await cargarDocx();
-      var blob = await D.Packer.toBlob(wordRefuerzo(D, area, ns));
+      var logos = await bytesLogos();
+      var blob = await D.Packer.toBlob(wordRefuerzo(D, area, ns, logos));
       var a = h("a", { href: URL.createObjectURL(blob), download: nombre + ".docx" });
       document.body.appendChild(a);
       a.click();
@@ -2450,6 +2474,7 @@ import "./auth.js";
     msg.textContent = "Preparando el PDF…";
     try {
       var html2pdf = await cargarHtml2pdf();
+      await logosListos(doc);
       await html2pdf().set({
         margin: [10, 10, 10, 10],
         filename: nombre + ".pdf",
@@ -2478,7 +2503,8 @@ import "./auth.js";
       window.removeEventListener("afterprint", fin);
     };
     window.addEventListener("afterprint", fin);
-    window.print();
+    // Sin esperar a los logotipos, la primera impresión podría salir sin ellos.
+    logosListos(caja).then(function () { window.print(); });
   }
 
   function vistaPlastica() {
