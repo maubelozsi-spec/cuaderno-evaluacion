@@ -1161,3 +1161,19 @@ body { font-size: 14px; }
 .ref-col-a .ref-anadir-fila { flex-direction: column; }
 .ref-col-c .ref-acciones .btn { padding: 4px 8px; font-size: .8rem; }
 .ref-col-c .ref-opciones { font-size: .8rem; }
+
+/* Suspensos: selección de SdA y resultados globales */
+.sus-sel { border: 1px solid var(--borde); border-radius: 8px; padding: 2px 8px 6px; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sus-sel legend { font-size: .78rem; font-weight: 700; color: var(--texto-2); padding: 0 4px; }
+.sus-trim { display: inline-flex; gap: 3px; align-items: center; padding-right: 8px; border-right: 1px solid var(--rejilla); }
+.sus-trim .btn-enlace { font-size: .8rem; margin-right: 2px; }
+.sus-sel .chip-check { padding: 2px 9px; }
+.sus-globales { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); margin: 6px 0; }
+@media (min-width: 1500px) { .sus-globales { grid-template-columns: repeat(auto-fit, minmax(640px, 1fr)); } }
+.sus-glob-area h3 { margin: 0 0 4px; font-size: .98rem; }
+.sus-tabla-glob td, .sus-tabla-glob th { white-space: nowrap; }
+.sus-td-barra { width: 34%; min-width: 120px; }
+.sus-barra { display: flex; height: 18px; border-radius: 4px; overflow: hidden; font-size: .7rem; font-weight: 700; }
+.sus-barra span { display: flex; align-items: center; justify-content: center; min-width: 14px; }
+.sus-fila-total th, .sus-fila-total td { border-top: 2px solid var(--borde); font-weight: 700; }
+.sus-fila-sus th { background: var(--insuf-bg); }
