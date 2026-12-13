@@ -442,11 +442,11 @@ import "./auth.js";
   };
   try {
     var u = JSON.parse(localStorage.getItem(CLAVE + "_ui") || "null");
-    if (u) ["vista", "alumno", "area", "grupoArea", "lecToma", "grupoPrueba", "sda", "panelDer", "refSinSdA"].forEach(function (k) { if (u[k] !== undefined) UI[k] = u[k]; });
+    if (u) ["vista", "alumno", "area", "grupoArea", "lecToma", "grupoPrueba", "sda", "panelDer", "refSinSdA", "susAreas", "susSdA", "susCriterio", "susVer"].forEach(function (k) { if (u[k] !== undefined) UI[k] = u[k]; });
   } catch (e) { /* preferencias de vista: opcionales */ }
   function recordarUI() {
     try {
-      localStorage.setItem(CLAVE + "_ui", JSON.stringify({ vista: UI.vista, alumno: UI.alumno, area: UI.area, grupoArea: UI.grupoArea, lecToma: UI.lecToma, grupoPrueba: UI.grupoPrueba, sda: UI.sda, panelDer: UI.panelDer, refSinSdA: !!UI.refSinSdA }));
+      localStorage.setItem(CLAVE + "_ui", JSON.stringify({ vista: UI.vista, alumno: UI.alumno, area: UI.area, grupoArea: UI.grupoArea, lecToma: UI.lecToma, grupoPrueba: UI.grupoPrueba, sda: UI.sda, panelDer: UI.panelDer, refSinSdA: !!UI.refSinSdA, susAreas: UI.susAreas, susSdA: UI.susSdA, susCriterio: UI.susCriterio, susVer: UI.susVer }));
     } catch (e) { /* sin importancia */ }
   }
 
@@ -1260,33 +1260,66 @@ import "./auth.js";
 
   // ---------------- Suspensos ----------------
 
+  // Selección de Suspensos: áreas y SdA marcadas (casillas).
+  function susAreas() {
+    var a = UI.susAreas || { lengua: true, mates: true };
+    var l = CE_AREAS.map(function (x) { return x.id; }).filter(function (id) { return a[id]; });
+    return l;
+  }
+  function susSdAs() {
+    var m = UI.susSdA || { 1: true, 2: true, 3: true };
+    return [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(function (pn) { return m[pn]; });
+  }
+  // Media de las SdA marcadas con nota (NP y sin nota no cuentan).
+  function mediaSeleccion(n, area, pns) {
+    return media(pns.map(function (pn) { return notaEfectiva(leerReg(n, area, pn), UI.susRec); }));
+  }
   function calcularSuspensos() {
-    var res = [];
+    var res = [], pns = susSdAs(), criterio = UI.susCriterio === "alguna" ? "alguna" : "media";
     activos().forEach(function (n) {
-      areasDe(UI.susArea).forEach(function (area) {
-        var fila = null;
-        if (UI.susCriterio === "prueba") {
-          var v = notaEfectiva(leerReg(n, area, UI.susPrueba), UI.susRec);
-          if (v !== null && v < 5) fila = { pruebas: [{ pn: UI.susPrueba, v: v }], media: null };
-        } else {
-          var t = UI.susCriterio === "trimestre" ? UI.susTrimestre : 0;
-          var sus = pruebasDeTrimestre(t).map(function (pn) { return { pn: pn, v: notaEfectiva(leerReg(n, area, pn), UI.susRec) }; })
-            .filter(function (x) { return x.v !== null && x.v < 5; });
-          var m = mediaPeriodo(n, area, t, UI.susRec);
-          if (UI.susCriterio === "trimestre" ? m !== null && m < 5 : sus.length) fila = { pruebas: sus, media: m };
-        }
-        if (fila) {
-          fila.n = n; fila.area = area;
-          var difs = [];
-          (UI.susCriterio === "prueba" ? [UI.susPrueba] : pruebasDeTrimestre(UI.susCriterio === "trimestre" ? UI.susTrimestre : 0)).forEach(function (pn) {
-            dificultades(n, area, pn).forEach(function (d) { if (d.estado === 2) difs.push(d.item.contenido); });
-          });
-          fila.difs = difs;
-          res.push(fila);
-        }
+      susAreas().forEach(function (area) {
+        var notas = pns.map(function (pn) { return { pn: pn, v: notaEfectiva(leerReg(n, area, pn), UI.susRec), np: !!(leerReg(n, area, pn) || {}).np }; });
+        var sus = notas.filter(function (x) { return x.v !== null && x.v < 5; });
+        var m = mediaSeleccion(n, area, pns);
+        var suspende = criterio === "media" ? m !== null && m < 5 : sus.length > 0;
+        if (!suspende && UI.susVer !== "todos") return;
+        if (UI.susVer === "todos" && m === null && !notas.some(function (x) { return x.np; })) return;
+        var difs = [];
+        pns.forEach(function (pn) {
+          var f = dificultades(n, area, pn).filter(function (d) { return d.estado === 2; }).map(function (d) { return d.item.contenido; });
+          if (f.length) difs.push(etqPn(pn) + ": " + f.join(", "));
+        });
+        res.push({ n: n, area: area, notas: notas, pruebas: sus, media: m, suspende: suspende, difs: difs });
       });
     });
     return res;
+  }
+  // Resultados del grupo para las SdA marcadas de un área.
+  function globalesArea(area, pns) {
+    var filas = pns.map(function (pn) {
+      var v = [], np = 0;
+      activos().forEach(function (n) {
+        var r = leerReg(n, area, pn);
+        if (r && r.np) { np++; return; }
+        var x = notaEfectiva(r, UI.susRec);
+        if (x !== null) v.push(x);
+      });
+      return { pn: pn, n: v.length, media: media(v), sus: v.filter(function (x) { return x < 5; }).length, np: np, bandas: bandasDe(v) };
+    });
+    var medias = activos().map(function (n) { return mediaSeleccion(n, area, pns); }).filter(function (x) { return x !== null; });
+    return { filas: filas, total: { n: medias.length, media: media(medias), sus: medias.filter(function (x) { return x < 5; }).length, bandas: bandasDe(medias) } };
+  }
+  function bandasDe(v) {
+    var b = [0, 0, 0, 0];
+    v.forEach(function (x) { b[indiceNivel(x)]++; });
+    return b;
+  }
+  function barraBandas(b) {
+    var t = b.reduce(function (x, y) { return x + y; }, 0);
+    if (!t) return null;
+    return h("div", { class: "sus-barra", title: NIVELES.map(function (nv, i) { return nv.label + ": " + b[i]; }).join(" · ") }, b.map(function (c, i) {
+      return c ? h("span", { class: NIVELES[i].clase, style: "width:" + (c / t * 100) + "%", text: String(c) }) : null;
+    }));
   }
 
   // ---------------- Plástica (varios grupos) ----------------
@@ -3456,49 +3489,121 @@ import "./auth.js";
   }
 
   function vistaSuspensos() {
-    var filtros = h("div", { class: "filtros" });
-    filtros.appendChild(h("label", { class: "campo-grupo" }, ["Área", selectArea(UI.susArea, function (e) { UI.susArea = e.target.value; pintar(); }, true)]));
-    filtros.appendChild(h("label", { class: "campo-grupo" }, ["Criterio", opciones(h("select", { class: "campo", onchange: function (e) { UI.susCriterio = e.target.value; pintar(); } }), [
-      { v: "prueba", t: "Nota < 5 en una SdA" },
-      { v: "trimestre", t: "Media del trimestre < 5" },
-      { v: "curso", t: "Alguna SdA < 5 en el curso" },
-    ], UI.susCriterio)]));
-    if (UI.susCriterio === "prueba") filtros.appendChild(h("label", { class: "campo-grupo" }, ["SdA", opciones(h("select", { class: "campo", onchange: function (e) { UI.susPrueba = +e.target.value; pintar(); } }),
-      [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (pn) { return { v: pn, t: etqPn(pn) + " (" + Math.ceil(pn / 3) + ".º trimestre)" }; }), UI.susPrueba)]));
-    if (UI.susCriterio === "trimestre") filtros.appendChild(h("label", { class: "campo-grupo" }, ["Trimestre", opciones(h("select", { class: "campo", onchange: function (e) { UI.susTrimestre = +e.target.value; pintar(); } }),
-      [{ v: 1, t: "1.º" }, { v: 2, t: "2.º" }, { v: 3, t: "3.º" }], UI.susTrimestre)]));
-    filtros.appendChild(h("label", { class: "check" }, [h("input", { type: "checkbox", checked: UI.susRec, onchange: function (e) { UI.susRec = e.target.checked; pintar(); } }), " Contar la recuperación"]));
+    UI.susAreas = UI.susAreas || { lengua: true, mates: true };
+    UI.susSdA = UI.susSdA || { 1: true, 2: true, 3: true };
+    var pns = susSdAs(), areas = susAreas();
+    function cambiar() { recordarUI(); pintar(); }
 
+    var selArea = h("fieldset", { class: "sus-sel" }, [h("legend", { text: "Área" })].concat(CE_AREAS.map(function (a) {
+      return h("label", { class: "chip-check" + (UI.susAreas[a.id] ? " activo" : "") }, [
+        h("input", { type: "checkbox", checked: !!UI.susAreas[a.id], onchange: function (e) { UI.susAreas[a.id] = e.target.checked; cambiar(); } }), a.label,
+      ]);
+    })));
+    var selSdA = h("fieldset", { class: "sus-sel" }, [h("legend", { text: "SdA" })]);
+    [1, 2, 3].forEach(function (t) {
+      var grupo = h("span", { class: "sus-trim" }, [h("button", { type: "button", class: "btn-enlace", text: t + ".º trim.", title: "Marcar solo las SdA del " + t + ".º trimestre", onclick: function () {
+        UI.susSdA = {}; pruebasDeTrimestre(t).forEach(function (pn) { UI.susSdA[pn] = true; }); cambiar();
+      } })]);
+      pruebasDeTrimestre(t).forEach(function (pn) {
+        grupo.appendChild(h("label", { class: "chip-check" + (UI.susSdA[pn] ? " activo" : ""), title: metaPrueba("lengua", pn).titulo }, [
+          h("input", { type: "checkbox", checked: !!UI.susSdA[pn], onchange: function (e) { if (e.target.checked) UI.susSdA[pn] = true; else delete UI.susSdA[pn]; cambiar(); } }), String(pn),
+        ]));
+      });
+      selSdA.appendChild(grupo);
+    });
+    selSdA.appendChild(h("button", { type: "button", class: "btn-enlace", text: "Todo el curso", onclick: function () { UI.susSdA = {}; for (var i = 1; i <= 9; i++) UI.susSdA[i] = true; cambiar(); } }));
+
+    var filtros = h("div", { class: "filtros" }, [
+      selArea, selSdA,
+      h("label", { class: "campo-grupo" }, ["Criterio", opciones(h("select", { class: "campo", onchange: function (e) { UI.susCriterio = e.target.value; cambiar(); } }), [
+        { v: "media", t: "Media de las SdA marcadas < 5" },
+        { v: "alguna", t: "Alguna SdA marcada < 5" },
+      ], UI.susCriterio === "alguna" ? "alguna" : "media")]),
+      h("label", { class: "campo-grupo" }, ["Mostrar", opciones(h("select", { class: "campo", onchange: function (e) { UI.susVer = e.target.value; cambiar(); } }), [
+        { v: "suspensos", t: "Solo quien suspende" },
+        { v: "todos", t: "Todo el grupo" },
+      ], UI.susVer === "todos" ? "todos" : "suspensos")]),
+      h("label", { class: "check" }, [h("input", { type: "checkbox", checked: UI.susRec, onchange: function (e) { UI.susRec = e.target.checked; cambiar(); } }), " Contar la recuperación"]),
+    ]);
+
+    var tarjeta = h("section", { class: "tarjeta" }, [h("h2", { text: "Suspensos y resultados del grupo" }), filtros]);
+    main.appendChild(tarjeta);
+    if (!pns.length || !areas.length) {
+      tarjeta.appendChild(h("p", { class: "aviso aviso-suave", text: "Marca al menos un área y una SdA." }));
+      return;
+    }
+    var titSel = "SdA " + pns.join(", ");
+    [1, 2, 3].forEach(function (t) { if (pns.join() === pruebasDeTrimestre(t).join()) titSel = t + ".º trimestre (SdA " + pns.join(", ") + ")"; });
+    if (pns.length === 9) titSel = "Todo el curso";
+
+    // Resultados globales por área.
+    var glob = h("div", { class: "sus-globales" });
+    areas.forEach(function (area) {
+      var G = globalesArea(area, pns);
+      var t = h("table", { class: "tabla-simple sus-tabla-glob" }, [h("thead", {}, [h("tr", {}, ["", "Con nota", "Media del grupo", "Suspensos", "Aprobados", "NP", "Reparto"].map(function (x) { return h("th", { text: x }); }))])]);
+      var tb = h("tbody");
+      G.filas.forEach(function (f) {
+        tb.appendChild(h("tr", {}, [
+          h("th", { title: metaPrueba(area, f.pn).titulo, text: etqPn(f.pn) }),
+          h("td", { text: f.n ? String(f.n) : "—" }),
+          h("td", { class: "celda-nota " + nivelNota(f.media), text: fmt(f.media) }),
+          h("td", { text: f.n ? f.sus + " (" + Math.round(f.sus / f.n * 100) + " %)" : "" }),
+          h("td", { text: f.n ? (f.n - f.sus) + " (" + Math.round((f.n - f.sus) / f.n * 100) + " %)" : "" }),
+          h("td", { text: f.np ? String(f.np) : "" }),
+          h("td", { class: "sus-td-barra" }, [barraBandas(f.bandas)]),
+        ]));
+      });
+      if (pns.length > 1) {
+        var T = G.total;
+        tb.appendChild(h("tr", { class: "sus-fila-total" }, [
+          h("th", { title: "Media de cada alumno en las SdA marcadas", text: "Media del alumno/a" }),
+          h("td", { text: T.n ? String(T.n) : "—" }),
+          h("td", { class: "celda-nota " + nivelNota(T.media), text: fmt(T.media) }),
+          h("td", { text: T.n ? T.sus + " (" + Math.round(T.sus / T.n * 100) + " %)" : "" }),
+          h("td", { text: T.n ? (T.n - T.sus) + " (" + Math.round((T.n - T.sus) / T.n * 100) + " %)" : "" }),
+          h("td", { text: "" }),
+          h("td", { class: "sus-td-barra" }, [barraBandas(T.bandas)]),
+        ]));
+      }
+      t.appendChild(tb);
+      glob.appendChild(h("div", { class: "sus-glob-area" }, [h("h3", { text: nombreArea(area) + " · " + titSel }), h("div", { class: "tabla-scroll" }, [t])]));
+    });
+    tarjeta.appendChild(glob);
+    tarjeta.appendChild(leyendaNotas());
+
+    // Alumnado.
     var res = calcularSuspensos();
-    var tabla = h("table", { class: "tabla-simple" }, [h("thead", {}, [h("tr", {}, ["N.º", "Área", "SdA por debajo de 5", UI.susCriterio === "prueba" ? null : "Media", "Contenidos que falla"].filter(Boolean).map(function (t) { return h("th", { text: t }); }))])]);
+    var cab = ["N.º", "Área"].concat(pns.map(etqPn)).concat([pns.length > 1 ? "Media" : null, "Contenidos que falla"]).filter(Boolean);
+    var tabla = h("table", { class: "tabla-simple" }, [h("thead", {}, [h("tr", {}, cab.map(function (t) { return h("th", { text: t }); }))])]);
     var tb = h("tbody");
     res.forEach(function (f) {
-      tb.appendChild(h("tr", {}, [
+      tb.appendChild(h("tr", { class: UI.susVer === "todos" && f.suspende ? "sus-fila-sus" : null }, [
         h("th", {}, [h("button", { type: "button", class: "btn-num", text: String(f.n), onclick: function () { UI.alumno = f.n; UI.area = f.area; irA("individual"); } })].concat(badgesPerfil(f.n))),
         h("td", { text: nombreArea(f.area) }),
-        h("td", {}, f.pruebas.map(function (p) { return h("span", { class: "pill nota-sus", text: etiquetaPrueba(prueba(f.area, p.pn)) + ": " + fmt(p.v) }); })),
-        UI.susCriterio === "prueba" ? null : h("td", { class: "celda-nota " + nivelNota(f.media), text: fmt(f.media) }),
-        h("td", { class: "td-difs", text: f.difs.length ? f.difs.join(" · ") : "Nada marcado" }),
-      ]));
+      ].concat(f.notas.map(function (x) {
+        return h("td", { class: "celda-nota " + (x.np ? "" : nivelNota(x.v)), text: x.np ? "NP" : fmt(x.v) });
+      })).concat([
+        pns.length > 1 ? h("td", { class: "celda-nota " + nivelNota(f.media), text: fmt(f.media) }) : null,
+        h("td", { class: "td-difs", text: f.difs.length ? f.difs.join(" · ") : "Nada marcado como «Lo falla»" }),
+      ])));
     });
-    if (!res.length) tb.appendChild(h("tr", {}, [h("td", { colspan: "5", class: "vacio", text: "Nadie cumple este criterio con los datos registrados." })]));
+    if (!res.length) tb.appendChild(h("tr", {}, [h("td", { colspan: String(cab.length), class: "vacio", text: "Nadie cumple este criterio con los datos registrados." })]));
     tabla.appendChild(tb);
-
-    main.appendChild(h("section", { class: "tarjeta" }, [
-      h("h2", { text: "Alumnado con pruebas suspensas" }),
-      filtros,
-      h("div", { class: "tabla-scroll" }, [tabla]),
-      res.length ? h("div", { class: "acciones" }, [h("button", {
-        type: "button", class: "btn btn-primario", text: "Hacer el resumen de estos alumnos",
-        onclick: function () {
-          UI.resSel = {};
-          res.forEach(function (f) { UI.resSel[f.n] = true; });
-          UI.resArea = UI.susArea;
-          UI.resPeriodo = UI.susCriterio === "trimestre" ? UI.susTrimestre : UI.susCriterio === "prueba" ? Math.ceil(UI.susPrueba / 3) : 0;
-          irA("resumen");
-        },
-      })]) : null,
-    ]));
+    var nSus = res.filter(function (f) { return f.suspende; });
+    tarjeta.appendChild(h("h3", { text: (UI.susVer === "todos" ? "Todo el grupo" : "Quién suspende") + " · " + titSel + (nSus.length ? " · " + nSus.length + (nSus.length === 1 ? " caso" : " casos") + " (alumno/a y área)" : "") }));
+    tarjeta.appendChild(h("div", { class: "tabla-scroll" }, [tabla]));
+    if (nSus.length) tarjeta.appendChild(h("div", { class: "acciones" }, [h("button", {
+      type: "button", class: "btn btn-primario", text: "Hacer el resumen de quienes suspenden",
+      onclick: function () {
+        UI.resSel = {};
+        nSus.forEach(function (f) { UI.resSel[f.n] = true; });
+        UI.resArea = areas.length === 2 ? "ambas" : areas[0];
+        var tr = 0;
+        [1, 2, 3].forEach(function (t) { if (pns.every(function (pn) { return Math.ceil(pn / 3) === t; })) tr = t; });
+        UI.resPeriodo = tr;
+        irA("resumen");
+      },
+    })]));
   }
 
   // ---------------- Resumen imprimible ----------------
