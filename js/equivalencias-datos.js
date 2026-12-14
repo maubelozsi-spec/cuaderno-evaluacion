@@ -35,21 +35,28 @@ const CE_EQUIV = {
     [/dictado/, ["l11", "l12"]],
     [/silaba|agudas|llanas|esdrujulas|acentuacion|diptongo|hiato|con tilde|dos vocales juntas/, ["l12"]],
     [/^ortografia$/, ["l11", "l12"]],
+    [/palabras con b y con v|^b o v$/, ["l11"]],
+    // Puntuación y otras letras (y/ll, cc): no están en el programa.
+    [/punto|dos puntos|parentesis|comillas|con y y con ll|^ll o y$|palabras con cc|^cc o c$/, []],
     // Gramática: nombres, adjetivos y verbos (l14). Las demás clases de
     // palabras y la sintaxis no están en el programa.
-    [/determinante|adverbio|preposicion|conjuncion|sujeto y predicado|voz activa|enunciado|interjeccion|signos de interrogacion/, []],
+    // Expresión oral: muletillas, gestos, velocidad (l17); antes que «verbal»
+    [/muletilla|gestos|exposicion oral|al hablar|registro formal/, ["l17"]],
+    [/analisis morfologico/, ["l14"]],
+    [/pronombre|el o ella|determinante|articulo|el o la|demostrativo|cerca o lejos|posesivo|numeral|cardinal|ordinal|primero|indefinido|muchos o pocos|adverbio|rapido o despacio|preposicion|con o sin|conjuncion|sujeto|quien lo hace|quien hace la accion|voz activa|enunciado|interjeccion|signos de interrogacion/, []],
     [/verbo|verbal|infinitivo|imperativo|gerundio|participio|conjugacion|formas simples|pasado y (al )?futuro|ayer o manana|uno o muchos/, ["l14"]],
-    [/sustantivo|adjetivo|genero y numero/, ["l14"]],
+    [/sustantivo|\bnombres?\b|nombra una cosa|adjetivo|como es\b|rico o riquisimo|genero y numero|masculino y femenino/, ["l14"]],
     // Vocabulario: el programa solo recoge el uso del diccionario.
-    [/vocabulario|sinonimo|antonimo|contrari|prefijo|sufijo|familia de palabras|campo semantico/, ["l7"]],
+    [/vocabulario|sinonimo|antonimo|contrari|prefijo|sufijo|famili|campo semantico|no es una fruta|compuest|hecha de dos|gentilicio|de donde es|polisem|homofon|dos significados/, ["l7"]],
     // Textos
-    [/teatral/, ["l2", "l17"]],
+    [/descripcion/, ["l16"]],
+    [/teatr|titeres/, ["l2", "l17"]],
     [/debate|dialogo/, ["l8", "l17"]],
     [/cuento y la novela|narracion|diario/, ["l8"]],
     [/expositivo/, ["l4", "l9"]],
-    [/texto predictivo|argumentativo|instructivo|reportaje|noticia|leyenda/, ["l4"]],
-    [/poesia|haiku/, ["l2"]],
-    [/recursos poeticos|metafora|comparacion|hiperbole|lenguas de espana|literario/, []],
+    [/texto predictivo|argumentativo|instructivo|reportaje|noticia|leyenda|titular/, ["l4"]],
+    [/poesia|haiku|poema: (palabras que riman|contar)/, ["l2"]],
+    [/recursos poeticos|metafora|comparacion|hiperbole|personificacion|lenguas de espana|literario|refranes|fuentes|fuente fiable|comunicacion|habla y quien escucha|con que hablamos|saludo y su lengua/, []],
   ],
   mates: [
     // Tiempo, estadística y probabilidad (antes que «comparar» o «unidades»)
