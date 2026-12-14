@@ -1464,6 +1464,35 @@ import "./auth.js";
     S.apoyos.sesiones = S.apoyos.sesiones || [];
     return S.apoyos;
   }
+  // Apoyos recibidos por un alumno/a en un área, del más reciente al más antiguo.
+  function apoyosDe(n, area) {
+    return apoyos().sesiones.filter(function (d) { return d.area === area && (d.alumnos || []).indexOf(+n) >= 0; }).sort(porFechaDesc);
+  }
+  function textoApoyosTrim(lista, t) {
+    var l = lista.filter(function (d) { return trimestreDeFecha(d.fecha) === t; });
+    if (!l.length) return "";
+    var si = l.filter(function (d) { return d.hecho !== false; }).length;
+    return si + (si === 1 ? " realizado" : " realizados") + (l.length - si ? " · " + (l.length - si) + " no" : "");
+  }
+  function bloqueApoyosRefuerzo(n, area) {
+    var lista = apoyosDe(n, area);
+    var ir = h("button", { type: "button", class: "btn-enlace", text: lista.length ? "Ver en el cuaderno de apoyos →" : "Anotar en el cuaderno de apoyos →", onclick: function () {
+      UI.apoFAlumno = String(n); UI.apoFArea = area; UI.apoFMaestro = ""; UI.apoFMes = ""; UI.apoUltArea = area; UI.grupoArea = "apoyos"; irA("grupo");
+    } });
+    if (!lista.length) return h("div", { class: "ref-apoyos" }, [h("strong", { text: "Apoyos recibidos" }), h("p", { class: "nota-pie", text: "Ninguno anotado en " + nombreArea(area) + "." }), ir]);
+    var si = lista.filter(function (d) { return d.hecho !== false; }).length;
+    var ul = h("ul", { class: "ref-apo-lista" }, lista.slice(0, 40).map(function (d) {
+      return h("li", { class: d.hecho === false ? "ref-apo-no" : null, title: d.hecho === false && d.motivo ? "No se hizo: " + d.motivo : (d.obs || "") }, [
+        h("span", { class: "ref-apo-f", text: fechaDMA(d.fecha).slice(0, 5) }),
+        (d.hecho === false ? "✗ " : "✓ ") + d.maestro + (d.contenido ? " · " + d.contenido : ""),
+      ]);
+    }));
+    return h("details", { class: "ref-apoyos", open: "" }, [
+      h("summary", {}, [h("strong", { text: "Apoyos recibidos (" + lista.length + ")" }), h("span", { class: "nota-pie", text: " · " + si + " realizados" + (lista.length - si ? ", " + (lista.length - si) + " no" : "") })]),
+      ul, lista.length > 40 ? h("p", { class: "nota-pie", text: "Se ven los 40 más recientes." }) : null, ir,
+    ]);
+  }
+
   // Contenidos sugeridos: programa de refuerzo y exámenes de las SdA del área.
   function sugerenciasContenido(area) {
     var vistos = {}, l = [];
@@ -2810,6 +2839,7 @@ import "./auth.js";
 
     var R = refuerzoDe(n, area, true);
     var EV = evidenciasRef(n, area);
+    var APO = apoyosDe(n, area);
     var msg = h("span", { class: "nota-pie", role: "status" });
     function campo(etq, clave, tipo, ph) {
       return h("label", { class: "ref-campo" }, [h("span", { text: etq }), h("input", {
@@ -2921,6 +2951,7 @@ import "./auth.js";
         decis.appendChild(h("div", { class: "ref-dec" + (t === trim ? " ref-dec-sel" : "") }, [
           h("div", { class: "pl-res-cab" }, [h("strong", { text: t + ".º trimestre" }),
             h("span", { class: "nota-pie", text: total ? c.C + " C · " + c.P + " P · " + c.I + " I" + (c.sin ? " · " + c.sin + " sin marcar" : "") : "Sin valorar" })]),
+          APO.length && textoApoyosTrim(APO, t) ? h("div", { class: "nota-pie ref-apo-trim", text: "Apoyos: " + textoApoyosTrim(APO, t) }) : null,
           total ? h("div", { class: "ref-barra-prog", title: Math.round(c.C / itemsRefuerzo(area).length * 100) + " % conseguido" }, [
             h("span", { class: "ref-prog-C", style: "width:" + (c.C / itemsRefuerzo(area).length * 100) + "%" }),
             h("span", { class: "ref-prog-P", style: "width:" + (c.P / itemsRefuerzo(area).length * 100) + "%" }),
@@ -2941,6 +2972,7 @@ import "./auth.js";
       });
       pintarChipsRef();
       var ut = ultimoTrimRef(R);
+      decis.appendChild(bloqueApoyosRefuerzo(n, area));
       if (ut && R.decision[ut] === "sale") decis.appendChild(h("p", { class: "aviso ref-aviso-ok", text: "Sale del programa en el " + ut + ".º trimestre por haber superado los objetivos" + (R.superacion ? " (" + fechaDMA(R.superacion) + ")" : "") + ". Seguirá apareciendo aquí con ✓ para conservar su seguimiento." }));
     }
     pintarDecisiones();
