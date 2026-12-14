@@ -1275,3 +1275,5 @@ body { font-size: 14px; }
 .tabla-nev-al tbody th { text-align: left; }
 .tabla-nev-al tfoot th, .tabla-nev-al tfoot td { font-weight: 800; }
 .gen-nev td, .gen-nev th { text-align: center; }
+.nev-pegar-ta { width: 100%; max-width: 720px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8rem; display: block; margin: 4px 0; }
+.nev-pegar-info { min-height: 1.2em; margin: 2px 0 6px; }
