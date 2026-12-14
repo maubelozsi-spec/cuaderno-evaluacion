@@ -72,7 +72,7 @@ import "./auth.js";
 
   // Cada cuenta empieza con su cuaderno vacío.
   function estadoInicial() {
-    return { version: 1, grupo: "", alumnos: {}, registros: {}, plantillas: {}, medidas: {}, tutoria: {}, seneca: {}, tareas: [], practica: {}, plastica: null, lectura: null, refuerzo: {}, equiv: {}, diario: [], anotaciones: [], apoyos: null, ultimaCopia: null };
+    return { version: 1, grupo: "", alumnos: {}, registros: {}, plantillas: {}, medidas: {}, tutoria: {}, seneca: {}, tareas: [], practica: {}, plastica: null, lectura: null, refuerzo: {}, equiv: {}, diario: [], anotaciones: [], apoyos: null, notasEval: null, ultimaCopia: null };
   }
   var GRUPO_ORIGINAL = "5.º C · 2026-27";
 
@@ -121,6 +121,7 @@ import "./auth.js";
       s.diario = m.diario || [];
       s.anotaciones = m.anotaciones || [];
       s.apoyos = m.apoyos || null;
+      s.notasEval = m.notasEval || null;
       if (m.numAlumnos) s.numAlumnos = m.numAlumnos;
     }
     res[1].forEach(function (d) {
@@ -175,7 +176,7 @@ import "./auth.js";
     pendientes = {};
     var lote = writeBatch(db);
     claves.forEach(function (k) {
-      if (k === "meta") lote.set(base(), { grupo: S.grupo || "", numAlumnos: nAlumnos(), plantillas: S.plantillas, seneca: S.seneca || {}, tareas: S.tareas || [], practica: S.practica || {}, plastica: S.plastica || null, lectura: S.lectura || null, equiv: S.equiv || {}, diario: S.diario || [], anotaciones: S.anotaciones || [], apoyos: S.apoyos || null, ultimaCopia: S.ultimaCopia || null, actualizado: serverTimestamp() });
+      if (k === "meta") lote.set(base(), { grupo: S.grupo || "", numAlumnos: nAlumnos(), plantillas: S.plantillas, seneca: S.seneca || {}, tareas: S.tareas || [], practica: S.practica || {}, plastica: S.plastica || null, lectura: S.lectura || null, equiv: S.equiv || {}, diario: S.diario || [], anotaciones: S.anotaciones || [], apoyos: S.apoyos || null, notasEval: S.notasEval || null, ultimaCopia: S.ultimaCopia || null, actualizado: serverTimestamp() });
       else lote.set(doc(base(), "alumnos", k), docAlumno(k));
     });
     guardando = true;
@@ -447,11 +448,11 @@ import "./auth.js";
   };
   try {
     var u = JSON.parse(localStorage.getItem(CLAVE + "_ui") || "null");
-    if (u) ["vista", "alumno", "area", "grupoArea", "lecToma", "grupoPrueba", "sda", "panelDer", "refSinSdA", "susAreas", "susSdA", "susCriterio", "susVer"].forEach(function (k) { if (u[k] !== undefined) UI[k] = u[k]; });
+    if (u) ["vista", "alumno", "area", "grupoArea", "lecToma", "grupoPrueba", "sda", "panelDer", "refSinSdA", "susAreas", "susSdA", "susCriterio", "susVer", "nevEv"].forEach(function (k) { if (u[k] !== undefined) UI[k] = u[k]; });
   } catch (e) { /* preferencias de vista: opcionales */ }
   function recordarUI() {
     try {
-      localStorage.setItem(CLAVE + "_ui", JSON.stringify({ vista: UI.vista, alumno: UI.alumno, area: UI.area, grupoArea: UI.grupoArea, lecToma: UI.lecToma, grupoPrueba: UI.grupoPrueba, sda: UI.sda, panelDer: UI.panelDer, refSinSdA: !!UI.refSinSdA, susAreas: UI.susAreas, susSdA: UI.susSdA, susCriterio: UI.susCriterio, susVer: UI.susVer }));
+      localStorage.setItem(CLAVE + "_ui", JSON.stringify({ vista: UI.vista, alumno: UI.alumno, area: UI.area, grupoArea: UI.grupoArea, lecToma: UI.lecToma, grupoPrueba: UI.grupoPrueba, sda: UI.sda, panelDer: UI.panelDer, refSinSdA: !!UI.refSinSdA, susAreas: UI.susAreas, susSdA: UI.susSdA, susCriterio: UI.susCriterio, susVer: UI.susVer, nevEv: UI.nevEv }));
     } catch (e) { /* sin importancia */ }
   }
 
@@ -647,6 +648,7 @@ import "./auth.js";
       { id: "ejes", t: "Ejes" },
       { id: "criterios", t: "Criterios" },
       { id: "lectura", t: "Lectura" },
+      { id: "notasev", t: "Notas ev." },
       { id: "medidas", t: "Medidas" + ((S.medidas[n] || []).length ? " (" + S.medidas[n].length + ")" : "") },
       { id: "tutoria", t: "Tutoría" + ((S.tutoria[n] || []).length ? " (" + S.tutoria[n].length + ")" : "") },
     ];
@@ -677,6 +679,8 @@ import "./auth.js";
         cuerpoDer.appendChild(tablaCriterios(n, area));
       } else if (panelSel === "lectura") {
         cuerpoDer.appendChild(panelLecturaAlumno(n));
+      } else if (panelSel === "notasev") {
+        cuerpoDer.appendChild(panelNotasEval(n));
       } else if (panelSel === "tutoria") {
         cuerpoDer.appendChild(panelTutoria(n));
       } else {
@@ -684,7 +688,7 @@ import "./auth.js";
       }
     }
     pintarDer();
-    if (panelSel !== "medidas" && panelSel !== "tutoria") refrescosIndividual.push(pintarDer);
+    if (panelSel !== "medidas" && panelSel !== "tutoria" && panelSel !== "notasev") refrescosIndividual.push(pintarDer);
 
     var colC = h("section", { class: "col col-c" }, [tabsDer, cuerpoDer]);
 
@@ -1140,7 +1144,7 @@ import "./auth.js";
     var l = CE_AREAS.map(function (a) { return { v: a.id, t: a.label }; });
     l.splice(1, 0, { v: "lectura", t: "Lengua · lectura" });
     if (grupoPlasticaEnlazado()) l.push({ v: "plastica", t: "Plástica" });
-    l.push({ v: "diario", t: "📓 Diario de clase" }, { v: "anotaciones", t: "📝 Anotaciones del profesor" }, { v: "apoyos", t: "🤝 Cuaderno de apoyos" });
+    l.push({ v: "diario", t: "📓 Diario de clase" }, { v: "anotaciones", t: "📝 Anotaciones del profesor" }, { v: "apoyos", t: "🤝 Cuaderno de apoyos" }, { v: "notasev", t: "🎓 Notas de evaluación" });
     return opciones(h("select", { class: "campo", onchange: function (e) { UI.grupoArea = e.target.value; recordarUI(); pintar(); } }), l, area);
   }
 
@@ -1152,6 +1156,7 @@ import "./auth.js";
     if (area === "diario") { vistaDiario(); return; }
     if (area === "anotaciones") { vistaAnotaciones(); return; }
     if (area === "apoyos") { vistaApoyos(); return; }
+    if (area === "notasev") { vistaNotasEval(); return; }
     if (area === "plastica") {
       if (grupoPlasticaEnlazado()) { vistaGrupoPlastica(lista); return; }
       area = UI.grupoArea = "lengua";
@@ -1176,6 +1181,226 @@ import "./auth.js";
     main.appendChild(h("div", { class: "ficha-2col" }, [izq, dcha]));
   }
 
+
+  // ---------------- Notas de evaluación (las de Séneca) ----------------
+  //
+  // Calificación de cada evaluación por área, como en Séneca. Van APARTE
+  // de las notas de las SdA (S.registros): nada de aquí cambia una nota
+  // de examen, y las de examen solo se muestran como referencia en Lengua
+  // y Matemáticas. Se guardan en el documento meta (una escritura agrupada
+  // por cambio): S.notasEval = { areas: [{ c, t }], ev: { "1": { n: { CÓDIGO: nota } }, "2": …, "f": … } }.
+  var AREAS_EVAL_INI = [
+    { c: "CMN", t: "Conocimiento del Medio Natural, Social y Cultural" },
+    { c: "EAR", t: "Educación Artística" },
+    { c: "EFI", t: "Educación Física" },
+    { c: "LCL", t: "Lengua Castellana y Literatura" },
+    { c: "ING", t: "Lengua Extranjera (Inglés)" },
+    { c: "MAT", t: "Matemáticas" },
+    { c: "FR2", t: "Segunda Lengua Extranjera (Francés)" },
+    { c: "ALCT", t: "" },
+    { c: "REL", t: "Religión" },
+    { c: "MIS", t: "" },
+    { c: "ATEDU", t: "Atención Educativa" },
+  ];
+  var EVALS = [{ id: "1", t: "1.ª evaluación", c: "1.ª ev." }, { id: "2", t: "2.ª evaluación", c: "2.ª ev." }, { id: "f", t: "Evaluación final", c: "Final" }];
+  var REF_SDA = { LCL: "lengua", MAT: "mates" };
+  function notasEval() {
+    if (!S.notasEval) S.notasEval = { areas: AREAS_EVAL_INI.map(function (a) { return { c: a.c, t: a.t }; }), ev: {} };
+    S.notasEval.areas = S.notasEval.areas || [];
+    S.notasEval.ev = S.notasEval.ev || {};
+    return S.notasEval;
+  }
+  function nombreEv(id) { return (EVALS.filter(function (e) { return e.id === id; })[0] || EVALS[0]).t; }
+  function notaEv(ev, n, c) {
+    var e = notasEval().ev[ev], x = e && e[n] ? e[n][c] : null;
+    return typeof x === "number" ? x : null;
+  }
+  function ponerNotaEv(ev, n, c, v) {
+    var E = notasEval().ev;
+    E[ev] = E[ev] || {}; E[ev][n] = E[ev][n] || {};
+    if (v === null) { delete E[ev][n][c]; if (!Object.keys(E[ev][n]).length) delete E[ev][n]; }
+    else E[ev][n][c] = v;
+    guardar("meta");
+  }
+  function resumenAlumnoEv(ev, n) {
+    var v = notasEval().areas.map(function (a) { return notaEv(ev, n, a.c); }).filter(function (x) { return x !== null; });
+    return { media: media(v), sus: v.filter(function (x) { return x < 5; }).length, num: v.length };
+  }
+  function resumenAreaEv(ev, c, lista) {
+    var v = lista.map(function (n) { return notaEv(ev, n, c); }).filter(function (x) { return x !== null; });
+    var ap = v.filter(function (x) { return x >= 5; }).length;
+    return { media: media(v), num: v.length, ap: ap, sus: v.length - ap };
+  }
+  // Término de la calificación (Insuficiente, Suficiente, Bien, Notable, Sobresaliente).
+  function terminoEv(x) { return x === null ? "" : x < 5 ? "IN" : x < 6 ? "SU" : x < 7 ? "BI" : x < 9 ? "NT" : "SB"; }
+  // Media de las SdA del cuaderno en ese periodo: solo referencia, no se copia.
+  function refSdAEv(n, c, ev) {
+    var area = REF_SDA[c];
+    return area ? mediaPeriodo(n, area, ev === "f" ? 0 : +ev) : null;
+  }
+  function leerNotaInput(s) {
+    s = String(s).trim().replace(",", ".");
+    if (s === "") return null;
+    var x = Number(s);
+    if (!isFinite(x) || x < 0 || x > 10) return undefined;
+    return Math.round(x * 100) / 100;
+  }
+  // Intro baja a la casilla de debajo (Mayús+Intro sube), como en una hoja de cálculo.
+  function moverNotaEv(inp, d) {
+    var l = [].slice.call(inp.closest("table").querySelectorAll('.nev-in[data-col="' + inp.getAttribute("data-col") + '"]'));
+    var s = l[l.indexOf(inp) + d];
+    if (s) { s.focus(); s.select(); }
+  }
+  function inputNotaEv(ev, n, c, col, alCambiar) {
+    var x = notaEv(ev, n, c);
+    var inp = h("input", {
+      type: "text", inputmode: "decimal", class: "nev-in " + nivelNota(x), value: x === null ? "" : fmt(x),
+      "data-col": col, "aria-label": c + " · n.º " + n + " · " + nombreEv(ev), autocomplete: "off",
+      onchange: function () {
+        var v = leerNotaInput(inp.value);
+        if (v === undefined) { alert("Escribe una nota de 0 a 10 o deja la casilla vacía."); var o = notaEv(ev, n, c); inp.value = o === null ? "" : fmt(o); return; }
+        ponerNotaEv(ev, n, c, v);
+        inp.value = v === null ? "" : fmt(v);
+        inp.className = "nev-in " + nivelNota(v);
+        if (alCambiar) alCambiar();
+      },
+      onkeydown: function (e) { if (e.key === "Enter") { e.preventDefault(); inp.dispatchEvent(new Event("change")); moverNotaEv(inp, e.shiftKey ? -1 : 1); } },
+    });
+    return inp;
+  }
+  function editorAreasEv(alCambiar) {
+    var NE = notasEval();
+    var lista = h("ul", { class: "nev-areas" });
+    NE.areas.forEach(function (a, i) {
+      var usada = Object.keys(NE.ev).some(function (ev) { return Object.keys(NE.ev[ev]).some(function (n) { return NE.ev[ev][n][a.c] !== undefined; }); });
+      lista.appendChild(h("li", {}, [
+        h("strong", { text: a.c }),
+        h("input", { type: "text", class: "campo", value: a.t || "", placeholder: "Nombre del área (opcional)", "aria-label": "Nombre de " + a.c, onchange: function (e) { a.t = e.target.value.trim(); guardar("meta"); } }),
+        h("button", { type: "button", class: "btn btn-mini", text: "↑", disabled: i === 0, title: "Subir", onclick: function () { NE.areas.splice(i - 1, 0, NE.areas.splice(i, 1)[0]); guardar("meta"); alCambiar(); } }),
+        h("button", { type: "button", class: "btn btn-mini", text: "✕", title: usada ? "Tiene notas: se borrarán" : "Quitar", onclick: function () {
+          if (usada && !confirm("El área " + a.c + " tiene notas puestas. ¿Quitarla y borrar sus notas de las tres evaluaciones?")) return;
+          NE.areas.splice(i, 1);
+          Object.keys(NE.ev).forEach(function (ev) { Object.keys(NE.ev[ev]).forEach(function (n) { delete NE.ev[ev][n][a.c]; }); });
+          guardar("meta"); alCambiar();
+        } }),
+      ]));
+    });
+    var nuevo = h("input", { type: "text", class: "campo", placeholder: "Código (p. ej. VAL)", maxlength: "8", "aria-label": "Código del área nueva" });
+    return h("details", { class: "nev-det", open: UI.nevAreasAbierto ? "" : null, ontoggle: function (e) { UI.nevAreasAbierto = e.target.open; } }, [
+      h("summary", { text: "Áreas (" + NE.areas.length + ")" }),
+      h("p", { class: "nota-pie", text: "Los códigos son los de la hoja de Séneca. Deja vacía la casilla del área que un alumno no cursa (Religión o Atención Educativa, Francés o ALCT…): no cuenta en su media." }),
+      lista,
+      h("div", { class: "nev-nueva" }, [nuevo, h("button", { type: "button", class: "btn btn-mini", text: "Añadir área", onclick: function () {
+        var c = nuevo.value.trim().toUpperCase();
+        if (!c) return;
+        if (NE.areas.some(function (a) { return a.c === c; })) { alert("Ya existe el área " + c + "."); return; }
+        NE.areas.push({ c: c, t: "" }); guardar("meta"); UI.nevAreasAbierto = true; alCambiar();
+      } })]),
+    ]);
+  }
+  function textoAprob(r) {
+    return r.num ? Math.round(100 * r.ap / r.num) + " % (" + r.sus + ")" : "";
+  }
+
+  function vistaNotasEval() {
+    main.classList.add("vista-fija");
+    var NE = notasEval(), lista = activos();
+    var ev = EVALS.some(function (e) { return e.id === UI.nevEv; }) ? UI.nevEv : "1";
+    var areas = NE.areas;
+    var celdasAl = {}, celdasAr = {}, reparto = h("p", { class: "nev-reparto" });
+    function actualizar() {
+      lista.forEach(function (n) {
+        var r = resumenAlumnoEv(ev, n), c = celdasAl[n];
+        c.m.textContent = fmt(r.media); c.m.className = "nev-media " + nivelNota(r.media);
+        c.s.textContent = r.num ? String(r.sus) : ""; c.s.className = "nev-sus" + (r.sus ? " hay" : "");
+      });
+      areas.forEach(function (a) {
+        var r = resumenAreaEv(ev, a.c, lista);
+        celdasAr[a.c].p.textContent = textoAprob(r);
+        celdasAr[a.c].m.textContent = fmt(r.media);
+      });
+      var cuenta = [0, 0, 0, 0], con = 0;
+      lista.forEach(function (n) { var r = resumenAlumnoEv(ev, n); if (!r.num) return; con++; cuenta[Math.min(r.sus, 3)]++; });
+      reparto.textContent = con ? "Con notas: " + con + " de " + lista.length + " · todo aprobado: " + cuenta[0] + " · 1 suspensa: " + cuenta[1] + " · 2: " + cuenta[2] + " · 3 o más: " + cuenta[3] : "Aún no hay notas en la " + nombreEv(ev).toLowerCase() + ".";
+    }
+    var f1 = h("tr", {}, [h("th", { class: "nev-n", text: "N.º" }), h("th", { text: "Media" }), h("th", { title: "Áreas suspensas", text: "Susp." })].concat(areas.map(function (a) {
+      return h("th", { title: a.t || a.c, text: a.c });
+    })));
+    var f2 = h("tr", { class: "nev-res" }, [h("th", { colspan: "3", text: "% aprobados (susp.)" })].concat(areas.map(function (a) { var td = h("td"); celdasAr[a.c] = { p: td }; return td; })));
+    var f3 = h("tr", { class: "nev-res" }, [h("th", { colspan: "3", text: "Media del área" })].concat(areas.map(function (a) { var td = h("td"); celdasAr[a.c].m = td; return td; })));
+    var tb = h("tbody");
+    lista.forEach(function (n) {
+      var cm = h("td"), cs = h("td");
+      celdasAl[n] = { m: cm, s: cs };
+      tb.appendChild(h("tr", {}, [
+        h("th", { class: "nev-n" }, [h("button", { type: "button", class: "btn-enlace", text: String(n), title: "Abrir la ficha del n.º " + n, onclick: function () { UI.alumno = n; UI.panelDer = "notasev"; irA("individual"); } })]),
+        cm, cs,
+      ].concat(areas.map(function (a) {
+        var ref = refSdAEv(n, a.c, ev);
+        return h("td", { class: "nev-celda" }, [inputNotaEv(ev, n, a.c, a.c, actualizar), ref !== null ? h("small", { class: "nev-ref", title: "Media de las SdA del cuaderno (" + (ev === "f" ? "todo el curso" : ev + ".º trimestre") + "). Solo referencia: no cambia nada.", text: "SdA " + fmt(ref) }) : null]);
+      }))));
+    });
+    var tabla = h("table", { class: "tabla-simple tabla-nev" }, [h("thead", {}, [f1, f2, f3]), tb]);
+    actualizar();
+    main.appendChild(h("section", { class: "col col-grupo col-nev" }, [
+      h("div", { class: "fila-titulo" }, [
+        h("h2", { text: "Notas de evaluación" }),
+        selectAreaGrupo("notasev"),
+        h("div", { class: "seg", role: "tablist" }, EVALS.map(function (e) {
+          return h("button", { type: "button", role: "tab", class: "seg-btn" + (e.id === ev ? " activo" : ""), "aria-selected": e.id === ev ? "true" : "false", text: e.t, onclick: function () { UI.nevEv = e.id; recordarUI(); pintar(); } });
+        })),
+        h("button", { type: "button", class: "btn btn-mini", text: "🖨 Imprimir", onclick: function () { imprimirGen(documentoNotasEval(ev)); } }),
+      ]),
+      h("p", { class: "nota-pie", text: "Notas que pones en Séneca, aparte de las de los exámenes (no cambian ninguna). En LCL y MAT, «SdA» es la media de tus exámenes como referencia. Intro = casilla de abajo." }),
+      reparto,
+      editorAreasEv(pintar),
+      h("div", { class: "col-scroll" }, [tabla]),
+    ]));
+  }
+  function documentoNotasEval(ev) {
+    var NE = notasEval(), lista = activos(), areas = NE.areas;
+    var t = h("table", { class: "gen-tabla gen-nev" }, [
+      h("thead", {}, [h("tr", {}, [h("th", { text: "N.º" })].concat(areas.map(function (a) { return h("th", { text: a.c }); }), [h("th", { text: "Media" }), h("th", { text: "Susp." })]))]),
+      h("tbody", {}, lista.map(function (n) {
+        var r = resumenAlumnoEv(ev, n);
+        return h("tr", {}, [h("td", { text: String(n) })].concat(areas.map(function (a) { return h("td", { text: fmt(notaEv(ev, n, a.c)) }); }), [h("td", { text: fmt(r.media) }), h("td", { text: r.num ? String(r.sus) : "" })]));
+      }).concat([
+        h("tr", {}, [h("th", { text: "% aprob." })].concat(areas.map(function (a) { return h("td", { text: textoAprob(resumenAreaEv(ev, a.c, lista)) }); }), [h("td"), h("td")])),
+        h("tr", {}, [h("th", { text: "Media" })].concat(areas.map(function (a) { return h("td", { text: fmt(resumenAreaEv(ev, a.c, lista).media) }); }), [h("td"), h("td")])),
+      ])),
+    ]);
+    var ley = areas.filter(function (a) { return a.t; }).map(function (a) { return a.c + ": " + a.t; }).join(" · ");
+    return h("div", { class: "gen-doc" }, [h("h1", { text: "Notas de la " + nombreEv(ev).toLowerCase() + " · " + (S.grupo || "") }), t, ley ? h("p", { class: "nota-pie", text: ley }) : null]);
+  }
+  // Panel de la ficha del alumno: sus notas de las tres evaluaciones.
+  function panelNotasEval(n) {
+    var NE = notasEval(), caja = h("div", { class: "nev-alumno" });
+    var pie = {};
+    function actualizar() {
+      EVALS.forEach(function (e) {
+        var r = resumenAlumnoEv(e.id, n);
+        pie[e.id].m.textContent = fmt(r.media); pie[e.id].m.className = nivelNota(r.media);
+        pie[e.id].s.textContent = r.num ? String(r.sus) : ""; pie[e.id].s.className = r.sus ? "nev-sus hay" : "nev-sus";
+      });
+    }
+    var tb = h("tbody", {}, NE.areas.map(function (a) {
+      return h("tr", {}, [h("th", { title: a.t || "", text: a.c })].concat(EVALS.map(function (e) {
+        var ref = refSdAEv(n, a.c, e.id), x = notaEv(e.id, n, a.c);
+        var term = h("small", { class: "nev-term", text: terminoEv(x) });
+        var inp = inputNotaEv(e.id, n, a.c, e.id, function () { term.textContent = terminoEv(notaEv(e.id, n, a.c)); actualizar(); });
+        return h("td", { class: "nev-celda" }, [inp, term, ref !== null ? h("small", { class: "nev-ref", title: "Media de tus SdA (" + (e.id === "f" ? "curso" : e.id + ".º trimestre") + "). Solo referencia.", text: "SdA " + fmt(ref) }) : null]);
+      })));
+    }));
+    var tf = h("tfoot", {}, [
+      h("tr", {}, [h("th", { text: "Media" })].concat(EVALS.map(function (e) { var td = h("td"); pie[e.id] = { m: td }; return td; }))),
+      h("tr", {}, [h("th", { text: "Susp." })].concat(EVALS.map(function (e) { var td = h("td"); pie[e.id].s = td; return td; }))),
+    ]);
+    caja.appendChild(h("p", { class: "nota-pie", text: "Notas de Séneca, aparte de las de los exámenes. «SdA» = media de tus exámenes, solo como referencia. IN · SU · BI · NT · SB según la nota." }));
+    caja.appendChild(h("table", { class: "tabla-simple tabla-nev tabla-nev-al" }, [h("thead", {}, [h("tr", {}, [h("th", { text: "Área" })].concat(EVALS.map(function (e) { return h("th", { text: e.c }); })))]), tb, tf]));
+    actualizar();
+    caja.appendChild(h("button", { type: "button", class: "btn-enlace", text: "Ver las notas de todo el grupo →", onclick: function () { UI.grupoArea = "notasev"; irA("grupo"); } }));
+    return caja;
+  }
 
   // ---------------- Diario de clase y anotaciones del profesor ----------------
   //
@@ -4382,7 +4607,7 @@ import "./auth.js";
   function exportar() {
     S.ultimaCopia = new Date().toISOString();
     guardar("meta");
-    var copia = { version: S.version, exportado: S.ultimaCopia, grupo: S.grupo || "", numAlumnos: nAlumnos(), alumnos: S.alumnos, registros: S.registros, plantillas: S.plantillas, medidas: S.medidas, tutoria: S.tutoria, refuerzo: S.refuerzo || {}, seneca: S.seneca, tareas: S.tareas, practica: S.practica, plastica: S.plastica, lectura: S.lectura || null, equiv: S.equiv || {}, diario: S.diario || [], anotaciones: S.anotaciones || [], apoyos: S.apoyos || null, ultimaCopia: S.ultimaCopia };
+    var copia = { version: S.version, exportado: S.ultimaCopia, grupo: S.grupo || "", numAlumnos: nAlumnos(), alumnos: S.alumnos, registros: S.registros, plantillas: S.plantillas, medidas: S.medidas, tutoria: S.tutoria, refuerzo: S.refuerzo || {}, seneca: S.seneca, tareas: S.tareas, practica: S.practica, plastica: S.plastica, lectura: S.lectura || null, equiv: S.equiv || {}, diario: S.diario || [], anotaciones: S.anotaciones || [], apoyos: S.apoyos || null, notasEval: S.notasEval || null, ultimaCopia: S.ultimaCopia };
     var blob = new Blob([JSON.stringify(copia, null, 1)], { type: "application/json" });
     var a = h("a", { href: URL.createObjectURL(blob), download: "cuaderno-evaluacion-" + S.ultimaCopia.slice(0, 10) + ".json" });
     document.body.appendChild(a);

@@ -1242,3 +1242,36 @@ body { font-size: 14px; }
 .ref-apo-no { color: var(--texto-3); text-decoration: line-through; }
 .ref-apo-f { display: inline-block; min-width: 40px; font-weight: 700; color: var(--texto-2); }
 .ref-apo-trim { margin: 2px 0 0; color: var(--primario); font-weight: 600; }
+
+/* ---------- Notas de evaluación (Séneca) ---------- */
+.col-nev { display: flex; flex-direction: column; min-height: 0; }
+.col-nev .fila-titulo { flex-wrap: wrap; gap: 8px; }
+.nev-reparto { margin: 2px 0 6px; font-size: .82rem; font-weight: 600; }
+.nev-det { margin: 0 0 6px; font-size: .85rem; }
+.nev-det summary { cursor: pointer; font-weight: 700; }
+.nev-areas { list-style: none; margin: 4px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 4px 12px; }
+.nev-areas li { display: flex; align-items: center; gap: 6px; }
+.nev-areas li strong { min-width: 52px; }
+.nev-areas .campo { flex: 1; padding: 3px 6px; font-size: .8rem; }
+.nev-nueva { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.nev-nueva .campo { max-width: 160px; padding: 3px 6px; font-size: .8rem; }
+.tabla-nev { border-collapse: collapse; font-size: .82rem; }
+.tabla-nev th, .tabla-nev td { padding: 2px 3px; text-align: center; border: 1px solid var(--borde); }
+.tabla-nev thead th { position: sticky; top: 0; background: var(--superficie-2); z-index: 1; }
+.tabla-nev thead tr.nev-res th, .tabla-nev thead tr.nev-res td { font-size: .72rem; font-weight: 600; background: var(--superficie); position: static; }
+.tabla-nev .nev-n { min-width: 34px; }
+.tabla-nev .nev-celda { min-width: 50px; }
+.nev-in { width: 42px; text-align: center; font: inherit; font-weight: 700; padding: 3px 2px; border: 1px solid var(--borde); border-radius: 4px; background: var(--superficie); color: var(--texto); }
+.nev-in.nota-sus { background: var(--sus-bg); color: var(--sus-tx); border-color: transparent; }
+.nev-in.nota-b { background: var(--b-bg); color: var(--b-tx); border-color: transparent; }
+.nev-in.nota-n { background: var(--n-bg); color: var(--n-tx); border-color: transparent; }
+.nev-in.nota-sb { background: var(--sb-bg); color: var(--sb-tx); border-color: transparent; }
+.nev-in:focus { outline: 2px solid #1f6feb; outline-offset: 0; }
+.nev-ref { display: block; font-size: .64rem; color: var(--texto-3); line-height: 1.1; }
+.nev-term { font-size: .66rem; color: var(--texto-3); margin-left: 3px; }
+.nev-media { font-weight: 800; }
+.nev-sus.hay { color: var(--dif); font-weight: 800; }
+.tabla-nev-al { width: 100%; }
+.tabla-nev-al tbody th { text-align: left; }
+.tabla-nev-al tfoot th, .tabla-nev-al tfoot td { font-weight: 800; }
+.gen-nev td, .gen-nev th { text-align: center; }
