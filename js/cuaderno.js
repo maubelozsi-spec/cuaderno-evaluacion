@@ -72,7 +72,7 @@ import "./auth.js";
 
   // Cada cuenta empieza con su cuaderno vacío.
   function estadoInicial() {
-    return { version: 1, grupo: "", alumnos: {}, registros: {}, plantillas: {}, medidas: {}, tutoria: {}, seneca: {}, tareas: [], practica: {}, plastica: null, lectura: null, refuerzo: {}, equiv: {}, diario: [], anotaciones: [], ultimaCopia: null };
+    return { version: 1, grupo: "", alumnos: {}, registros: {}, plantillas: {}, medidas: {}, tutoria: {}, seneca: {}, tareas: [], practica: {}, plastica: null, lectura: null, refuerzo: {}, equiv: {}, diario: [], anotaciones: [], apoyos: null, ultimaCopia: null };
   }
   var GRUPO_ORIGINAL = "5.º C · 2026-27";
 
@@ -120,6 +120,7 @@ import "./auth.js";
       s.equiv = m.equiv || {};
       s.diario = m.diario || [];
       s.anotaciones = m.anotaciones || [];
+      s.apoyos = m.apoyos || null;
       if (m.numAlumnos) s.numAlumnos = m.numAlumnos;
     }
     res[1].forEach(function (d) {
@@ -174,7 +175,7 @@ import "./auth.js";
     pendientes = {};
     var lote = writeBatch(db);
     claves.forEach(function (k) {
-      if (k === "meta") lote.set(base(), { grupo: S.grupo || "", numAlumnos: nAlumnos(), plantillas: S.plantillas, seneca: S.seneca || {}, tareas: S.tareas || [], practica: S.practica || {}, plastica: S.plastica || null, lectura: S.lectura || null, equiv: S.equiv || {}, diario: S.diario || [], anotaciones: S.anotaciones || [], ultimaCopia: S.ultimaCopia || null, actualizado: serverTimestamp() });
+      if (k === "meta") lote.set(base(), { grupo: S.grupo || "", numAlumnos: nAlumnos(), plantillas: S.plantillas, seneca: S.seneca || {}, tareas: S.tareas || [], practica: S.practica || {}, plastica: S.plastica || null, lectura: S.lectura || null, equiv: S.equiv || {}, diario: S.diario || [], anotaciones: S.anotaciones || [], apoyos: S.apoyos || null, ultimaCopia: S.ultimaCopia || null, actualizado: serverTimestamp() });
       else lote.set(doc(base(), "alumnos", k), docAlumno(k));
     });
     guardando = true;
@@ -1139,7 +1140,7 @@ import "./auth.js";
     var l = CE_AREAS.map(function (a) { return { v: a.id, t: a.label }; });
     l.splice(1, 0, { v: "lectura", t: "Lengua · lectura" });
     if (grupoPlasticaEnlazado()) l.push({ v: "plastica", t: "Plástica" });
-    l.push({ v: "diario", t: "📓 Diario de clase" }, { v: "anotaciones", t: "📝 Anotaciones del profesor" });
+    l.push({ v: "diario", t: "📓 Diario de clase" }, { v: "anotaciones", t: "📝 Anotaciones del profesor" }, { v: "apoyos", t: "🤝 Cuaderno de apoyos" });
     return opciones(h("select", { class: "campo", onchange: function (e) { UI.grupoArea = e.target.value; recordarUI(); pintar(); } }), l, area);
   }
 
@@ -1150,6 +1151,7 @@ import "./auth.js";
     if (area === "lectura") { vistaGrupoLectura(lista); return; }
     if (area === "diario") { vistaDiario(); return; }
     if (area === "anotaciones") { vistaAnotaciones(); return; }
+    if (area === "apoyos") { vistaApoyos(); return; }
     if (area === "plastica") {
       if (grupoPlasticaEnlazado()) { vistaGrupoPlastica(lista); return; }
       area = UI.grupoArea = "lengua";
@@ -1448,6 +1450,188 @@ import "./auth.js";
     return h("div", { class: "gen-doc" }, [h("h1", { text: "Anotaciones del profesor · " + (S.grupo || "") }), t]);
   }
 
+
+  // ---------------- Cuaderno de seguimiento de apoyos ----------------
+  //
+  // S.apoyos = { maestros: ["…"], sesiones: [{ id, fecha, maestro, alumnos: [n],
+  // area, contenido, hecho, motivo, obs }] } en el documento meta.
+  // Los maestros/as se escriben una vez y luego se eligen; el alumnado,
+  // por número de lista.
+
+  function apoyos() {
+    if (!S.apoyos) S.apoyos = { maestros: [], sesiones: [] };
+    S.apoyos.maestros = S.apoyos.maestros || [];
+    S.apoyos.sesiones = S.apoyos.sesiones || [];
+    return S.apoyos;
+  }
+  // Contenidos sugeridos: programa de refuerzo y exámenes de las SdA del área.
+  function sugerenciasContenido(area) {
+    var vistos = {}, l = [];
+    function add(t) { var k = normEq(t); if (t && !vistos[k]) { vistos[k] = true; l.push(t); } }
+    if (CE_REFUERZO[area]) itemsRefuerzo(area).forEach(function (it) { add(cortoRef(it.id)); });
+    CE_PRUEBAS[area].forEach(function (p) { ["ordinaria", "acs"].forEach(function (v) { plantilla(area, p.n, v).forEach(function (it) { add(it.contenido); }); }); });
+    apoyos().sesiones.forEach(function (x) { if (x.area === area) add(x.contenido); });
+    return l;
+  }
+
+  function vistaApoyos() {
+    main.classList.add("vista-fija");
+    var A = apoyos();
+    var editando = null, sel = {};
+
+    // Maestros/as: lista editable.
+    var abierto = UI.apoMaestrosAbierto != null ? UI.apoMaestrosAbierto : !A.maestros.length;
+    var cajaMaestros = h("details", { class: "apo-maestros", open: abierto ? "" : null, ontoggle: function (e) { UI.apoMaestrosAbierto = e.target.open; } }, [
+      h("summary", {}, [h("strong", { text: "Maestros/as que hacen apoyos" }), h("span", { class: "nota-pie", text: " · " + (A.maestros.length ? A.maestros.join(", ") : "ninguno todavía: añádelos aquí") })]),
+    ]);
+    var inM = h("input", { type: "text", class: "campo", placeholder: "Nombre o cargo (p. ej. «PT», «Ana – apoyo»)", maxlength: "60" });
+    cajaMaestros.appendChild(h("div", { class: "apo-m-lista" }, A.maestros.map(function (m, i) {
+      return h("span", { class: "eq-chip" }, [m, h("button", { type: "button", class: "eq-quitar", text: "×", "aria-label": "Quitar " + m, onclick: function () {
+        if (!confirm("¿Quitar a «" + m + "» de la lista? Sus sesiones ya anotadas se conservan.")) return;
+        A.maestros.splice(i, 1); guardar("meta"); pintar();
+      } })]);
+    })));
+    cajaMaestros.appendChild(h("form", { class: "apo-m-form", onsubmit: function (e) {
+      e.preventDefault();
+      var v = inM.value.trim();
+      if (!v || A.maestros.indexOf(v) >= 0) return;
+      A.maestros.push(v); guardar("meta"); pintar();
+    } }, [inM, h("button", { type: "submit", class: "btn", text: "Añadir" })]));
+
+    // Formulario de sesión.
+    var fF = h("input", { type: "date", class: "campo", value: hoyISO(), "aria-label": "Fecha" });
+    var fM = opciones(h("select", { class: "campo", "aria-label": "Quién lo realiza" }), [{ v: "", t: "Quién lo realiza…" }].concat(A.maestros.map(function (m) { return { v: m, t: m }; })), UI.apoUltMaestro && A.maestros.indexOf(UI.apoUltMaestro) >= 0 ? UI.apoUltMaestro : "");
+    var areaF = UI.apoUltArea || "lengua";
+    var fA = opciones(h("select", { class: "campo", "aria-label": "Área", onchange: function () { pintarSug(); } }), CE_AREAS.map(function (a) { return { v: a.id, t: a.label }; }), areaF);
+    var dl = h("datalist", { id: "apo-sug" });
+    function pintarSug() { vaciar(dl); sugerenciasContenido(fA.value).forEach(function (t) { dl.appendChild(h("option", { value: t })); }); }
+    pintarSug();
+    var fC = h("input", { type: "text", class: "campo", list: "apo-sug", placeholder: "Contenido trabajado (escribe o elige de la lista)" });
+    var fH = opciones(h("select", { class: "campo", "aria-label": "¿Se hizo?", onchange: function () { fMot.hidden = fH.value !== "no"; } }), [{ v: "si", t: "✓ Realizado" }, { v: "no", t: "✗ No se hizo" }], "si");
+    var fMot = h("input", { type: "text", class: "campo", placeholder: "Motivo (sustitución, salida, ausencia…)", hidden: true });
+    var fO = h("textarea", { class: "campo", rows: "2", placeholder: "Observaciones (opcional): cómo ha ido, qué falta…" });
+    var cajaNums = h("div");
+    function pintarNums() {
+      vaciar(cajaNums).appendChild(selectorNumeros(sel, "Alumnado que recibe el apoyo"));
+      // Resalta a quien está en el programa de refuerzo del área.
+      cajaNums.querySelectorAll(".dia-num").forEach(function (b) {
+        var r = refuerzoDe(+b.textContent, fA.value);
+        if (r && r.activo !== false) { b.classList.add("apo-ref"); b.title = "En el programa de refuerzo de " + nombreArea(fA.value); }
+      });
+    }
+    fA.addEventListener("change", pintarNums);
+    pintarNums();
+    var bG = h("button", { type: "submit", class: "btn btn-primario", text: "Anotar apoyo" });
+    var bC = h("button", { type: "button", class: "btn", text: "Cancelar", hidden: true, onclick: function () { editando = null; pintar(); } });
+    var aviso = h("p", { class: "nota-pie apo-aviso", role: "alert" });
+    var form = h("form", { class: "form-tutoria dia-form", onsubmit: function (e) {
+      e.preventDefault();
+      var al = numerosDe(sel);
+      if (!fM.value) { aviso.textContent = "Elige quién lo realiza (añade antes los maestros/as arriba)."; fM.focus(); return; }
+      if (!al.length) { aviso.textContent = "Marca al menos un alumno/a."; return; }
+      var d = { fecha: fF.value, maestro: fM.value, alumnos: al, area: fA.value, contenido: fC.value.trim(), hecho: fH.value === "si", motivo: fH.value === "no" ? fMot.value.trim() : "", obs: fO.value.trim() };
+      UI.apoUltMaestro = d.maestro; UI.apoUltArea = d.area;
+      if (editando) Object.assign(editando, d);
+      else { d.id = idNuevo(); d.creado = Date.now(); A.sesiones.push(d); }
+      editando = null;
+      guardar("meta"); pintar();
+    } }, [
+      h("div", { class: "form-tutoria-fila dia-fila3" }, [fF, fM, fA]),
+      h("div", { class: "nota-pie", text: "A quién (pulsa los números; con borde verde, quien está en el programa de refuerzo del área):" }),
+      cajaNums,
+      fC, dl,
+      h("div", { class: "form-tutoria-fila" }, [fH, fMot]),
+      fO,
+      aviso,
+      h("div", { class: "acciones acciones-mini" }, [bG, bC]),
+    ]);
+    function cargar(d, comoNueva) {
+      editando = comoNueva ? null : d;
+      fF.value = comoNueva ? hoyISO() : d.fecha || "";
+      if (d.maestro && A.maestros.indexOf(d.maestro) < 0) fM.appendChild(h("option", { value: d.maestro, text: d.maestro }));
+      fM.value = d.maestro || ""; fA.value = d.area || "lengua"; pintarSug();
+      fC.value = d.contenido || ""; fH.value = comoNueva || d.hecho !== false ? "si" : "no"; fMot.hidden = fH.value !== "no"; fMot.value = comoNueva ? "" : d.motivo || "";
+      fO.value = comoNueva ? "" : d.obs || "";
+      sel = {}; (d.alumnos || []).forEach(function (k) { sel[k] = true; }); pintarNums();
+      bG.textContent = comoNueva ? "Anotar apoyo" : "Guardar cambios"; bC.hidden = comoNueva;
+      fC.focus();
+    }
+
+    // Filtros, lista y resumen.
+    var fl = { m: UI.apoFMaestro || "", a: UI.apoFArea || "", n: UI.apoFAlumno || "", mes: UI.apoFMes || "" };
+    var meses = {};
+    A.sesiones.forEach(function (d) { if (d.fecha) meses[d.fecha.slice(0, 7)] = true; });
+    var lista = A.sesiones.filter(function (d) {
+      return (!fl.m || d.maestro === fl.m) && (!fl.a || d.area === fl.a) && (!fl.n || (d.alumnos || []).indexOf(+fl.n) >= 0) && (!fl.mes || (d.fecha || "").slice(0, 7) === fl.mes);
+    }).sort(porFechaDesc);
+    var maestrosUsados = A.maestros.slice();
+    A.sesiones.forEach(function (d) { if (d.maestro && maestrosUsados.indexOf(d.maestro) < 0) maestrosUsados.push(d.maestro); });
+    function filtro(clave, valor) { UI[clave] = valor; pintar(); }
+    var filtros = h("div", { class: "filtros dia-filtros" }, [
+      opciones(h("select", { class: "campo", "aria-label": "Filtrar por maestro/a", onchange: function (e) { filtro("apoFMaestro", e.target.value); } }), [{ v: "", t: "Todos los maestros/as" }].concat(maestrosUsados.map(function (m) { return { v: m, t: m }; })), fl.m),
+      opciones(h("select", { class: "campo", "aria-label": "Filtrar por alumno/a", onchange: function (e) { filtro("apoFAlumno", e.target.value); } }), [{ v: "", t: "Todo el alumnado" }].concat(activos().map(function (k) { return { v: String(k), t: "N.º " + k }; })), fl.n),
+      opciones(h("select", { class: "campo", "aria-label": "Filtrar por área", onchange: function (e) { filtro("apoFArea", e.target.value); } }), [{ v: "", t: "Las dos áreas" }].concat(CE_AREAS.map(function (a) { return { v: a.id, t: a.label }; })), fl.a),
+      opciones(h("select", { class: "campo", "aria-label": "Filtrar por mes", onchange: function (e) { filtro("apoFMes", e.target.value); } }), [{ v: "", t: "Todos los meses" }].concat(Object.keys(meses).sort().reverse().map(function (m) {
+        return { v: m, t: new Date(m + "-15T12:00:00").toLocaleDateString("es-ES", { month: "long", year: "numeric" }) };
+      })), fl.mes),
+      h("button", { type: "button", class: "btn", text: "🖨 Imprimir", title: "Imprime lo que se ve con estos filtros", onclick: function () { imprimirGen(documentoApoyos(lista, fl)); } }),
+    ]);
+
+    var hechos = lista.filter(function (d) { return d.hecho !== false; });
+    var porAlumno = {};
+    hechos.forEach(function (d) { (d.alumnos || []).forEach(function (k) { var x = porAlumno[k] = porAlumno[k] || { lengua: 0, mates: 0 }; x[d.area] = (x[d.area] || 0) + 1; }); });
+    var resumen = lista.length ? h("div", { class: "apo-resumen" }, [
+      h("p", { class: "nota-pie" }, [h("strong", { text: hechos.length + (hechos.length === 1 ? " realizado" : " realizados") }), " · " + (lista.length - hechos.length) + (lista.length - hechos.length === 1 ? " no realizado" : " no realizados") + (lista.length ? " (" + Math.round(hechos.length / lista.length * 100) + " % realizado)" : "")]),
+      Object.keys(porAlumno).length ? h("p", { class: "nota-pie apo-por-alumno" }, [h("strong", { text: "Sesiones recibidas: " })].concat(Object.keys(porAlumno).map(Number).sort(function (a, b) { return a - b; }).map(function (k, i) {
+        var x = porAlumno[k];
+        return h("span", {}, [(i ? " · " : "") + "n.º " + k + ": ", x.lengua ? "L " + x.lengua : "", x.lengua && x.mates ? ", " : "", x.mates ? "M " + x.mates : ""]);
+      }))) : null,
+    ]) : null;
+
+    var ul = h("ul", { class: "lista-tutoria dia-lista" });
+    lista.forEach(function (d) {
+      ul.appendChild(h("li", { class: "apo-" + d.area + (d.hecho === false ? " apo-no" : "") }, [
+        h("div", { class: "tut-cab" }, [h("strong", { text: fechaSemana(d.fecha) }), h("span", { class: "tut-tipo", text: (d.hecho === false ? "✗ No se hizo · " : "✓ ") + nombreArea(d.area) })]),
+        h("div", { class: "apo-linea" }, [h("strong", { text: d.maestro }), " → n.º " + (d.alumnos || []).join(", ")]),
+        d.contenido ? h("div", { class: "tut-texto", text: d.contenido }) : null,
+        d.hecho === false && d.motivo ? h("div", { class: "tut-acuerdo" }, [h("strong", { text: "Motivo: " }), d.motivo]) : null,
+        d.obs ? h("div", { class: "tut-acuerdo" }, [h("strong", { text: "Observaciones: " }), d.obs]) : null,
+        h("div", { class: "tut-acciones" }, [
+          h("button", { type: "button", class: "btn-enlace", text: "Editar", onclick: function () { cargar(d, false); } }),
+          h("button", { type: "button", class: "btn-enlace", text: "Repetir hoy", title: "Copia este apoyo (maestro/a, alumnado, área y contenido) con la fecha de hoy", onclick: function () { cargar(d, true); } }),
+          h("button", { type: "button", class: "btn-enlace", text: "Borrar", onclick: function () {
+            if (confirm("¿Borrar este apoyo?")) { A.sesiones.splice(A.sesiones.indexOf(d), 1); guardar("meta"); pintar(); }
+          } }),
+        ]),
+      ]));
+    });
+    if (!lista.length) ul.appendChild(h("li", { class: "vacio", text: A.sesiones.length ? "Ningún apoyo con estos filtros." : "Aún no hay apoyos anotados." }));
+
+    main.appendChild(h("div", { class: "ficha-2col ficha-diario" }, [
+      h("section", { class: "col" }, [
+        cabeceraVistaGrupo("Cuaderno de apoyos", "apoyos"),
+        h("div", { class: "col-scroll" }, [cajaMaestros, form]),
+      ]),
+      h("section", { class: "col" }, [
+        h("div", { class: "fila-titulo" }, [h("h3", { text: "Apoyos (" + lista.length + (lista.length !== A.sesiones.length ? " de " + A.sesiones.length : "") + ")" })]),
+        filtros, resumen,
+        h("div", { class: "col-scroll" }, [ul]),
+      ]),
+    ]));
+  }
+  function documentoApoyos(lista, fl) {
+    var filtro = [fl.m, fl.n ? "n.º " + fl.n : "", fl.a ? nombreArea(fl.a) : "", fl.mes ? new Date(fl.mes + "-15T12:00:00").toLocaleDateString("es-ES", { month: "long", year: "numeric" }) : ""].filter(Boolean).join(" · ");
+    var t = h("table", { class: "gen-tabla" }, [h("thead", {}, [h("tr", {}, ["Fecha", "Quién", "A quién (n.º)", "Área", "Contenido", "¿Se hizo?", "Observaciones"].map(function (x) { return h("th", { text: x }); }))])]);
+    var tb = h("tbody");
+    lista.slice().reverse().forEach(function (d) {
+      tb.appendChild(h("tr", {}, [
+        h("td", { text: fechaDMA(d.fecha) }), h("td", { text: d.maestro }), h("td", { text: (d.alumnos || []).join(", ") }), h("td", { text: nombreArea(d.area) }),
+        h("td", { text: d.contenido || "" }), h("td", { text: d.hecho === false ? "No" + (d.motivo ? ": " + d.motivo : "") : "Sí" }), h("td", { text: d.obs || "" }),
+      ]));
+    });
+    t.appendChild(tb);
+    return h("div", { class: "gen-doc" }, [h("h1", { text: "Cuaderno de seguimiento de apoyos · " + (S.grupo || "") + (filtro ? " · " + filtro : "") }), t]);
+  }
 
   function tablaGrupo(area, lista) {
     var cab1 = h("tr", {}, [h("th", { rowspan: "2", text: "N.º" })]);
@@ -4143,7 +4327,7 @@ import "./auth.js";
   function exportar() {
     S.ultimaCopia = new Date().toISOString();
     guardar("meta");
-    var copia = { version: S.version, exportado: S.ultimaCopia, grupo: S.grupo || "", numAlumnos: nAlumnos(), alumnos: S.alumnos, registros: S.registros, plantillas: S.plantillas, medidas: S.medidas, tutoria: S.tutoria, refuerzo: S.refuerzo || {}, seneca: S.seneca, tareas: S.tareas, practica: S.practica, plastica: S.plastica, lectura: S.lectura || null, equiv: S.equiv || {}, diario: S.diario || [], anotaciones: S.anotaciones || [], ultimaCopia: S.ultimaCopia };
+    var copia = { version: S.version, exportado: S.ultimaCopia, grupo: S.grupo || "", numAlumnos: nAlumnos(), alumnos: S.alumnos, registros: S.registros, plantillas: S.plantillas, medidas: S.medidas, tutoria: S.tutoria, refuerzo: S.refuerzo || {}, seneca: S.seneca, tareas: S.tareas, practica: S.practica, plastica: S.plastica, lectura: S.lectura || null, equiv: S.equiv || {}, diario: S.diario || [], anotaciones: S.anotaciones || [], apoyos: S.apoyos || null, ultimaCopia: S.ultimaCopia };
     var blob = new Blob([JSON.stringify(copia, null, 1)], { type: "application/json" });
     var a = h("a", { href: URL.createObjectURL(blob), download: "cuaderno-evaluacion-" + S.ultimaCopia.slice(0, 10) + ".json" });
     document.body.appendChild(a);

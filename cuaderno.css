@@ -1214,3 +1214,19 @@ body { font-size: 14px; }
   .gen-tabla tr { break-inside: avoid; }
   .gen-tabla thead th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Cuaderno de apoyos */
+.apo-maestros { border: 1px solid var(--borde); border-radius: 8px; padding: 6px 8px; margin: 0 0 8px; font-size: .86rem; }
+.apo-maestros summary { cursor: pointer; }
+.apo-m-lista { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.apo-m-form { display: flex; gap: 6px; }
+.apo-m-form .campo { flex: 1; padding: 4px 8px; font-size: .85rem; }
+.dia-num.apo-ref { border: 2px solid #2e9b57; }
+.apo-aviso { color: var(--insuf-tx); font-weight: 700; margin: 0; min-height: 0; }
+.apo-aviso:empty { display: none; }
+.apo-lengua { border-left-color: var(--lengua) !important; }
+.apo-mates { border-left-color: var(--mates) !important; }
+.apo-no { opacity: .7; background: repeating-linear-gradient(135deg, var(--superficie-2), var(--superficie-2) 8px, transparent 8px, transparent 16px) !important; }
+.apo-linea { margin-top: 2px; }
+.apo-resumen p { margin: 0 0 4px; }
+.apo-por-alumno { line-height: 1.5; }
