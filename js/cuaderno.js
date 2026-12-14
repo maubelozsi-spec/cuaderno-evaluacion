@@ -1474,6 +1474,16 @@ import "./auth.js";
     var si = l.filter(function (d) { return d.hecho !== false; }).length;
     return si + (si === 1 ? " realizado" : " realizados") + (l.length - si ? " · " + (l.length - si) + " no" : "");
   }
+  // Detalle para el PDF/Word: «10/12 PT: b, v y h; 11/12 ✗ Ana (motivo)…», del más antiguo al más reciente.
+  function detalleApoyosTrim(lista, t) {
+    return lista.filter(function (d) { return trimestreDeFecha(d.fecha) === t; }).slice().reverse().map(function (d) {
+      var no = d.hecho === false;
+      return fechaDMA(d.fecha).slice(0, 5) + (no ? " ✗ " : " ") + d.maestro + (d.contenido ? ": " + d.contenido : "") + (no && d.motivo ? " (no se hizo: " + d.motivo + ")" : "");
+    }).join("; ");
+  }
+  function parrafosApoyos(lista) {
+    return [1, 2, 3].map(function (t) { var d = detalleApoyosTrim(lista, t); return d ? { t: t, txt: d } : null; }).filter(Boolean);
+  }
   function bloqueApoyosRefuerzo(n, area) {
     var lista = apoyosDe(n, area);
     var ir = h("button", { type: "button", class: "btn-enlace", text: lista.length ? "Ver en el cuaderno de apoyos →" : "Anotar en el cuaderno de apoyos →", onclick: function () {
@@ -3017,6 +3027,7 @@ import "./auth.js";
     return h("div", { class: "ref-doc" }, ns.map(function (n, idx) {
       var R = refuerzoDe(n, area) || { v: {}, decision: {}, obs: {} };
       var EV = evidenciasRef(n, area);
+      var APO = apoyosDe(n, area);
       var cab = h("table", { class: "ref-pdf-cab" }, [h("tbody", {}, [
         h("tr", {}, [h("th", { text: "ALUMNO/A:" }), h("td", { colspan: "3", text: "N.º " + n + " de la lista" })]),
         h("tr", {}, [h("th", { text: "CURSO:" }), h("td", { text: S.grupo || "5.º" }), h("th", { text: "CICLO:" }), h("td", { text: "Tercero" })]),
@@ -3051,12 +3062,13 @@ import "./auth.js";
       });
       t.appendChild(tb);
       var dec = h("table", { class: "ref-pdf-dec" }, [
-        h("thead", {}, [h("tr", {}, ["Trimestre", "Valoración", "Continúa en el programa", "Sale: ha superado los objetivos", "Observaciones"].map(function (x) { return h("th", { text: x }); }))]),
+        h("thead", {}, [h("tr", {}, ["Trimestre", "Valoración", "Apoyos recibidos", "Continúa en el programa", "Sale: ha superado los objetivos", "Observaciones"].map(function (x) { return h("th", { text: x }); }))]),
         h("tbody", {}, [1, 2, 3].map(function (tr) {
           var c = recuentoRef(area, R, tr);
           return h("tr", {}, [
             h("td", { text: tr + ".º" }),
             h("td", { text: c.I + c.P + c.C ? c.C + " C · " + c.P + " P · " + c.I + " I" : "" }),
+            h("td", { class: "ref-pdf-apo", text: textoApoyosTrim(APO, tr) }),
             h("td", { class: "ref-pdf-x", text: R.decision[tr] === "continua" ? "X" : "" }),
             h("td", { class: "ref-pdf-x", text: R.decision[tr] === "sale" ? "X" : "" }),
             h("td", { class: "ref-pdf-obs", text: R.obs[tr] || "" }),
@@ -3081,6 +3093,9 @@ import "./auth.js";
         h("div", { class: "ref-pdf-final" }, [
           h("p", { class: "ref-pdf-sec", text: "2. Decisión trimestral:" }),
           dec,
+          APO.length ? h("div", { class: "ref-pdf-apo-det" }, [h("strong", { text: "Apoyos recibidos en " + nombreArea(area) + " (✗ = no se hizo):" })].concat(parrafosApoyos(APO).map(function (p) {
+            return h("p", {}, [h("b", { text: p.t + ".º trim.: " }), p.txt]);
+          }))) : null,
           h("p", { class: "ref-pdf-firma", text: lugar }),
           h("p", { class: "ref-pdf-firma", text: "Fdo.:" }),
         ]),
@@ -3142,6 +3157,7 @@ import "./auth.js";
     ns.forEach(function (n, idx) {
       var R = refuerzoDe(n, area) || { v: {}, decision: {}, obs: {} };
       var EV = evidenciasRef(n, area);
+      var APO = apoyosDe(n, area);
       if (logos) {
         // Junta a la izquierda y colegio a la derecha, como en el papel del centro.
         var SIN = { style: D.BorderStyle.NONE, size: 0, color: "FFFFFF" };
@@ -3203,21 +3219,28 @@ import "./auth.js";
       hijosDoc.push(par([txt("I  Iniciado      P  En proceso      C  Conseguido", { b: true, size: 18 })], { antes: 40, despues: 20 }));
       hijosDoc.push(par([txt(LEYENDA_EVIDENCIAS, { size: 14, i: true, color: "404040" })], { despues: 100 }));
       hijosDoc.push(par([txt("2. Decisión trimestral:", { b: true, size: 20 })], { despues: 60, keepNext: true }));
-      var wd = [1000, 1700, 1500, 1800, ANCHO - 6000];
+      var wd = [900, 1500, 1500, 1300, 1500, ANCHO - 6700];
       hijosDoc.push(new D.Table({
         width: { size: ANCHO, type: D.WidthType.DXA }, columnWidths: wd,
-        rows: [new D.TableRow({ tableHeader: true, children: ["Trimestre", "Valoración", "Continúa en el programa", "Sale: ha superado los objetivos", "Observaciones"].map(function (x, j) { return celda(x, { b: true, sh: GRIS, al: C, size: 17, w: wd[j], kn: true }); }) })]
+        rows: [new D.TableRow({ tableHeader: true, children: ["Trimestre", "Valoración", "Apoyos recibidos", "Continúa en el programa", "Sale: ha superado los objetivos", "Observaciones"].map(function (x, j) { return celda(x, { b: true, sh: GRIS, al: C, size: 17, w: wd[j], kn: true }); }) })]
           .concat([1, 2, 3].map(function (t) {
             var c = recuentoRef(area, R, t);
             return new D.TableRow({ cantSplit: true, height: { value: 420, rule: D.HeightRule.ATLEAST }, children: [
               celda(t + ".º", { al: C, w: wd[0], kn: true }),
               celda(c.I + c.P + c.C ? c.C + " C · " + c.P + " P · " + c.I + " I" : "", { al: C, size: 17, w: wd[1], kn: true }),
-              celda(R.decision[t] === "continua" ? "X" : "", { b: true, al: C, w: wd[2], kn: true }),
-              celda(R.decision[t] === "sale" ? "X" : "", { b: true, al: C, w: wd[3], kn: true }),
-              celda(R.obs[t] || "", { size: 17, w: wd[4], va: D.VerticalAlign.TOP, kn: true }),
+              celda(textoApoyosTrim(APO, t), { al: C, size: 16, w: wd[2], kn: true }),
+              celda(R.decision[t] === "continua" ? "X" : "", { b: true, al: C, w: wd[3], kn: true }),
+              celda(R.decision[t] === "sale" ? "X" : "", { b: true, al: C, w: wd[4], kn: true }),
+              celda(R.obs[t] || "", { size: 17, w: wd[5], va: D.VerticalAlign.TOP, kn: true }),
             ] });
           })),
       }));
+      if (APO.length) {
+        hijosDoc.push(par([txt("Apoyos recibidos en " + nombreArea(area) + " (✗ = no se hizo):", { b: true, size: 15 })], { antes: 80, despues: 20, keepNext: true }));
+        parrafosApoyos(APO).forEach(function (p) {
+          hijosDoc.push(par([txt(p.t + ".º trim.: ", { b: true, size: 15 }), txt(p.txt, { size: 15 })], { despues: 20, keepNext: true }));
+        });
+      }
       hijosDoc.push(par([txt("En La Cañada, a " + new Date().toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }) + ".")], { antes: 160, keepNext: true }));
       hijosDoc.push(par([txt("Fdo.:")], { antes: 200 }));
     });

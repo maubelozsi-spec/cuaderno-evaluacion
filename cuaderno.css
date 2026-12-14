@@ -1092,7 +1092,10 @@ body { font-size: 14px; }
 .ref-pdf-on { background: #e6e6e6; }
 .ref-pdf-dec td { font-size: 10px; height: 26px; vertical-align: top; }
 .ref-pdf-dec td.ref-pdf-x { width: auto; text-align: center; vertical-align: middle; }
-.ref-pdf-dec td.ref-pdf-obs { width: 45%; white-space: pre-wrap; }
+.ref-pdf-dec td.ref-pdf-obs { width: 38%; white-space: pre-wrap; }
+.ref-pdf-dec td.ref-pdf-apo { text-align: center; vertical-align: middle; font-size: 9px; }
+.ref-pdf-apo-det { margin: 6px 0 0; font-size: 8.5px; line-height: 1.3; color: #222; }
+.ref-pdf-apo-det p { margin: 1px 0 0; }
 .ref-pdf-ley { margin: 3px 0 6px; font-weight: 700; white-space: pre; }
 .ref-pdf-ev { font-size: 8px; font-style: italic; color: #333; margin-top: 1px; }
 .ref-pdf-ley-ev { margin: -4px 0 6px; font-size: 8.5px; font-style: italic; color: #333; }
