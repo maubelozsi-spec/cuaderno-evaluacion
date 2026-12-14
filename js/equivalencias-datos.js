@@ -52,26 +52,36 @@ const CE_EQUIV = {
     [/recursos poeticos|metafora|comparacion|hiperbole|lenguas de espana|literario/, []],
   ],
   mates: [
-    // Decimales, fracciones y porcentajes (antes que las operaciones generales)
-    [/decimales: leer|leer y escribir decimales/, ["m2"]],
-    [/ordenar decimales/, ["m4"]],
-    [/(suma|resta) de numeros decimales/, ["m9"]],
-    [/multiplicar decimales/, ["m10", "m14"]],
-    [/dividir decimales/, ["m14"]],
-    [/fraccion de una cantidad/, ["m18"]],
-    [/(suma|resta) de fracciones|operaciones combinadas con fracciones/, ["m15"]],
-    [/fraccion/, ["m7"]],
-    [/porcentaj|porcentual/, ["m19"]],
-    // Medida
-    [/unidades de tiempo/, ["m25"]],
-    [/longitud y capacidad|masa y superficie/, ["m23"]],
+    // Tiempo, estadística y probabilidad (antes que «comparar» o «unidades»)
+    [/reloj|leer la hora/, ["m24"]],
+    [/sumar y restar tiempos|operar con tiempo/, ["m26"]],
+    [/unidades de tiempo|expresiones complejas de tiempo/, ["m25"]],
+    [/porcentajes en un diagrama/, ["m19", "m36"]],
+    [/media aritmetica/, ["m38"]],
+    [/diagrama de barras|grafico/, ["m36"]],
+    [/seguro, posible|probabilidad/, []],
+    // Medida (antes que fracciones y decimales: «fracciones y decimales en las medidas»)
+    [/unidad de medida|unidades de (longitud|capacidad|masa)|en las medidas|ordenar medidas|longitud y capacidad|masa y superficie/, ["m23"]],
+    [/superficie|\barea\b/, ["m31"]],
     [/perimetro/, ["m29", "m31"]],
     [/area de poligonos/, ["m31"]],
+    // Porcentajes, decimales y fracciones (antes que las operaciones generales)
+    [/porcentaj|porcentual/, ["m19"]],
+    [/fraccion decimal/, ["m2", "m7"]],
+    [/decimales: leer|leer y escribir (numeros )?decimales|descomponer decimales/, ["m2"]],
+    [/ordenar decimales/, ["m4"]],
+    [/(suma|resta) de numeros decimales|(sumas|restas) con decimales/, ["m9"]],
+    [/multiplicar decimales|multiplicaciones con decimales/, ["m10", "m14"]],
+    [/dividir (un )?decimal/, ["m14"]],
+    [/fraccion de (una cantidad|un numero)/, ["m18"]],
+    [/(suma|resta|sumar y restar) (de )?fracciones|operaciones combinadas con fracciones/, ["m15"]],
+    [/divisiones y su fraccion/, ["m11", "m13", "m7"]],
+    [/fraccion/, ["m7"]],
     // Geometría
     [/\bangulos?\b|esquina recta/, ["m30"]],
     [/simetria|figuras planas/, ["m29"]],
     [/linea recta/, ["m28"]],
-    [/cuerpos geometricos|desarrollo plano/, ["m33"]],
+    [/cuerpos|poliedros|desarrollos? planos?/, ["m33"]],
     [/coordenadas|traslacion|giros|orientacion/, []],
     // Números naturales
     [/leer y escribir numeros|contar y escribir numeros|decenas y unidades/, ["m1"]],
@@ -84,6 +94,7 @@ const CE_EQUIV = {
     [/multiplicaciones|grupos iguales/, ["m12"]],
     [/divisiones|repartir/, ["m11", "m13"]],
     // Problemas
+    [/problemas con dinero/, ["m21", "m27"]],
     [/problema|descartar con pistas/, ["m21"]],
   ],
 };
