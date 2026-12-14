@@ -1277,3 +1277,4 @@ body { font-size: 14px; }
 .gen-nev td, .gen-nev th { text-align: center; }
 .nev-pegar-ta { width: 100%; max-width: 720px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8rem; display: block; margin: 4px 0; }
 .nev-pegar-info { min-height: 1.2em; margin: 2px 0 6px; }
+.aviso-inact { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 1000; display: flex; gap: 10px; align-items: center; max-width: calc(100vw - 32px); box-shadow: 0 4px 16px rgba(0,0,0,.25); }

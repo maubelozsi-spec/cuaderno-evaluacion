@@ -29,6 +29,8 @@ import {
   collection,
   writeBatch,
   serverTimestamp,
+  terminate,
+  clearIndexedDbPersistence,
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import {
   onAuthStateChanged,
@@ -4740,6 +4742,14 @@ import "./auth.js";
         lector.readAsText(f);
       } })]),
       msg,
+      h("h3", { text: "Cierre de sesión" }),
+      h("p", { class: "nota-pie", text: "Al salir (o si no usas el cuaderno durante el tiempo elegido) se cierra la sesión y se borra la copia del cuaderno que guarda este navegador. Tus datos siguen en tu cuenta. El tiempo se elige para cada navegador: en tu ordenador de casa puedes poner más." }),
+      h("label", { class: "check" }, ["Cerrar la sesión tras ", h("select", { class: "campo", "aria-label": "Minutos sin uso", onchange: function (e) {
+        try { localStorage.setItem(CLAVE_INACT, e.target.value); } catch (er) { /* sin localStorage */ }
+        ultimaActividad = Date.now();
+      } }, OPC_INACT.map(function (m) {
+        return h("option", { value: String(m), selected: m === minutosInact() ? "" : null, text: m ? m + " minutos sin uso" : "nunca (no recomendado en ordenadores compartidos)" });
+      }))]),
       h("h3", { text: "Borrar el cuaderno" }),
       h("p", { class: "nota-pie", text: "Por ejemplo, al terminar el curso. Descarga antes una copia: se borra de Firestore y no se puede recuperar." }),
       h("div", { class: "acciones" }, [h("button", { type: "button", class: "btn btn-peligro", text: "Borrar todos los datos del cuaderno", onclick: async function () {
@@ -4839,10 +4849,69 @@ import "./auth.js";
     }
   });
 
-  document.getElementById("btn-salir").addEventListener("click", async function () {
-    await guardarYa();
-    await window.Auth.logoutTeacher();
+  // ---------------- Cierre de sesión (manual y por inactividad) ----------------
+  //
+  // Los datos ya solo los lee tu cuenta (reglas de Firestore), pero el
+  // navegador guarda una copia local del cuaderno (caché de Firestore, para
+  // trabajar sin red) y la sesión queda abierta. Al salir: se sube lo
+  // pendiente, se cierra la sesión, se borra esa copia local y se recarga.
+  // Sin uso durante X minutos (ajustable por navegador en «Copia») se sale solo.
+  var CLAVE_INACT = CLAVE + "_inactividad", CLAVE_SALIDA = CLAVE + "_salida";
+  var OPC_INACT = [10, 20, 30, 60, 0];
+  function minutosInact() {
+    try {
+      var r = localStorage.getItem(CLAVE_INACT), v = Number(r);
+      return r !== null && OPC_INACT.indexOf(v) >= 0 ? v : 20;
+    } catch (e) { return 20; }
+  }
+  function hayCambiosSinSubir() { return !!(temporizador || guardando || Object.keys(pendientes).length); }
+  var ultimaActividad = Date.now(), avisoInact = null, cerrando = false;
+  async function cerrarSesion(motivo) {
+    if (cerrando) return;
+    cerrando = true;
+    await Promise.race([guardarYa(), new Promise(function (r) { setTimeout(r, 8000); })]);
+    if (hayCambiosSinSubir()) {
+      if (motivo === "inactividad") {
+        cerrando = false;
+        avisoAlmacen = "No se ha cerrado la sesión por inactividad porque hay cambios sin subir (¿sin conexión?). Cuando vuelva la red se guardarán; luego pulsa «Salir».";
+        pintarAvisos();
+        return;
+      }
+      if (!confirm("Hay cambios que aún no se han subido (¿sin conexión?). Si sales ahora se perderán. ¿Salir igualmente?")) { cerrando = false; return; }
+    }
+    try { await window.Auth.logoutTeacher(); } catch (e) { /* se borra igualmente la copia local */ }
+    try { await terminate(db); await clearIndexedDbPersistence(db); } catch (e) { /* sin IndexedDB: nada que borrar */ }
+    try { sessionStorage.setItem(CLAVE_SALIDA, motivo); } catch (e) { /* sin sessionStorage */ }
+    location.reload();
+  }
+  document.getElementById("btn-salir").addEventListener("click", function () { cerrarSesion("manual"); });
+  ["pointerdown", "keydown", "wheel", "touchstart", "input"].forEach(function (ev) {
+    document.addEventListener(ev, function () { ultimaActividad = Date.now(); if (avisoInact) { avisoInact.remove(); avisoInact = null; } }, { passive: true, capture: true });
   });
+  function revisarInactividad() {
+    var min = minutosInact();
+    if (!UID || !min || cerrando) { if (avisoInact) { avisoInact.remove(); avisoInact = null; } return; }
+    var queda = min * 60000 - (Date.now() - ultimaActividad);
+    if (queda <= 0) { cerrarSesion("inactividad"); return; }
+    if (queda <= 60000) {
+      if (!avisoInact) {
+        avisoInact = h("div", { class: "aviso aviso-inact", role: "alert" }, [
+          h("span"),
+          h("button", { type: "button", class: "btn btn-mini", text: "Seguir trabajando" }),
+        ]);
+        document.body.appendChild(avisoInact);
+      }
+      avisoInact.firstChild.textContent = "Por seguridad, la sesión se cerrará en " + Math.ceil(queda / 1000) + " s porque no estás usando el cuaderno.";
+    }
+  }
+  setInterval(revisarInactividad, 5000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) revisarInactividad(); });
+  var mensajeSalida = (function () {
+    var m = null;
+    try { m = sessionStorage.getItem(CLAVE_SALIDA); sessionStorage.removeItem(CLAVE_SALIDA); } catch (e) { /* nada */ }
+    if (m === "inactividad") return "Se ha cerrado la sesión porque llevabas " + minutosInact() + " minutos sin usar el cuaderno. Tus cambios están guardados y se ha borrado la copia de este navegador.";
+    return m ? "Sesión cerrada. Se ha borrado la copia del cuaderno de este navegador." : "";
+  })();
 
   function pintarGrupo() {
     var b = document.getElementById("grupo-nombre");
@@ -4864,9 +4933,11 @@ import "./auth.js";
       document.getElementById("acceso-anonimo").hidden = !(user && user.isAnonymous);
       mostrar("acceso");
       verForm("acceso");
+      if (mensajeSalida) { msgAcceso.textContent = mensajeSalida; mensajeSalida = ""; }
       return;
     }
     UID = user.uid;
+    ultimaActividad = Date.now();
     document.getElementById("usuario").textContent = user.email || "";
     mostrar("cargando");
     try {
