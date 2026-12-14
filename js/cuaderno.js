@@ -72,7 +72,7 @@ import "./auth.js";
 
   // Cada cuenta empieza con su cuaderno vacío.
   function estadoInicial() {
-    return { version: 1, grupo: "", alumnos: {}, registros: {}, plantillas: {}, medidas: {}, tutoria: {}, seneca: {}, tareas: [], practica: {}, plastica: null, lectura: null, refuerzo: {}, equiv: {}, ultimaCopia: null };
+    return { version: 1, grupo: "", alumnos: {}, registros: {}, plantillas: {}, medidas: {}, tutoria: {}, seneca: {}, tareas: [], practica: {}, plastica: null, lectura: null, refuerzo: {}, equiv: {}, diario: [], anotaciones: [], ultimaCopia: null };
   }
   var GRUPO_ORIGINAL = "5.º C · 2026-27";
 
@@ -87,6 +87,8 @@ import "./auth.js";
     s.practica = s.practica || {};
     s.refuerzo = s.refuerzo || {};
     s.equiv = s.equiv || {};
+    s.diario = s.diario || [];
+    s.anotaciones = s.anotaciones || [];
     return s;
   }
 
@@ -116,6 +118,8 @@ import "./auth.js";
       s.plastica = m.plastica || null;
       s.lectura = m.lectura || null;
       s.equiv = m.equiv || {};
+      s.diario = m.diario || [];
+      s.anotaciones = m.anotaciones || [];
       if (m.numAlumnos) s.numAlumnos = m.numAlumnos;
     }
     res[1].forEach(function (d) {
@@ -170,7 +174,7 @@ import "./auth.js";
     pendientes = {};
     var lote = writeBatch(db);
     claves.forEach(function (k) {
-      if (k === "meta") lote.set(base(), { grupo: S.grupo || "", numAlumnos: nAlumnos(), plantillas: S.plantillas, seneca: S.seneca || {}, tareas: S.tareas || [], practica: S.practica || {}, plastica: S.plastica || null, lectura: S.lectura || null, equiv: S.equiv || {}, ultimaCopia: S.ultimaCopia || null, actualizado: serverTimestamp() });
+      if (k === "meta") lote.set(base(), { grupo: S.grupo || "", numAlumnos: nAlumnos(), plantillas: S.plantillas, seneca: S.seneca || {}, tareas: S.tareas || [], practica: S.practica || {}, plastica: S.plastica || null, lectura: S.lectura || null, equiv: S.equiv || {}, diario: S.diario || [], anotaciones: S.anotaciones || [], ultimaCopia: S.ultimaCopia || null, actualizado: serverTimestamp() });
       else lote.set(doc(base(), "alumnos", k), docAlumno(k));
     });
     guardando = true;
@@ -1135,6 +1139,7 @@ import "./auth.js";
     var l = CE_AREAS.map(function (a) { return { v: a.id, t: a.label }; });
     l.splice(1, 0, { v: "lectura", t: "Lengua · lectura" });
     if (grupoPlasticaEnlazado()) l.push({ v: "plastica", t: "Plástica" });
+    l.push({ v: "diario", t: "📓 Diario de clase" }, { v: "anotaciones", t: "📝 Anotaciones del profesor" });
     return opciones(h("select", { class: "campo", onchange: function (e) { UI.grupoArea = e.target.value; recordarUI(); pintar(); } }), l, area);
   }
 
@@ -1143,6 +1148,8 @@ import "./auth.js";
     var lista = activos();
     main.classList.add("vista-fija");
     if (area === "lectura") { vistaGrupoLectura(lista); return; }
+    if (area === "diario") { vistaDiario(); return; }
+    if (area === "anotaciones") { vistaAnotaciones(); return; }
     if (area === "plastica") {
       if (grupoPlasticaEnlazado()) { vistaGrupoPlastica(lista); return; }
       area = UI.grupoArea = "lengua";
@@ -1165,6 +1172,280 @@ import "./auth.js";
       h("div", { class: "col-scroll" }, [barrasGrupo(area, pn, lista)]),
     ]);
     main.appendChild(h("div", { class: "ficha-2col" }, [izq, dcha]));
+  }
+
+
+  // ---------------- Diario de clase y anotaciones del profesor ----------------
+  //
+  // Van en el documento del cuaderno (diario, anotaciones): cada cambio es
+  // una sola escritura agrupada del documento meta, como el resto. Alumnado
+  // solo por número de lista.
+
+  var AREAS_DIARIO = ["Lengua", "Matemáticas", "Plástica", "Tutoría", "Otra"];
+  var CATEGORIAS_ANOT = [
+    { id: "recordatorio", t: "Recordatorio" },
+    { id: "tarea", t: "Tarea pendiente" },
+    { id: "idea", t: "Idea o mejora" },
+    { id: "coordinacion", t: "Coordinación / claustro" },
+    { id: "familias", t: "Familias" },
+    { id: "material", t: "Material y recursos" },
+    { id: "otra", t: "Otra" },
+  ];
+  function nombreCatAnot(id) {
+    var c = CATEGORIAS_ANOT.filter(function (x) { return x.id === id; })[0];
+    return c ? c.t : "Otra";
+  }
+  function idNuevo() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function fechaSemana(iso) {
+    if (!iso) return "";
+    var d = new Date(iso + "T12:00:00");
+    return isNaN(d) ? iso : d.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  }
+  function porFechaDesc(a, b) {
+    return (b.fecha || "").localeCompare(a.fecha || "") || (b.creado || 0) - (a.creado || 0);
+  }
+  // Casillas de números de lista (faltas, alumnado implicado).
+  function selectorNumeros(sel, etq) {
+    var caja = h("div", { class: "dia-nums", role: "group", "aria-label": etq });
+    activos().forEach(function (k) {
+      var b = h("button", { type: "button", class: "dia-num" + (sel[k] ? " activo" : ""), "aria-pressed": sel[k] ? "true" : "false", text: String(k), onclick: function () {
+        if (sel[k]) delete sel[k]; else sel[k] = true;
+        b.classList.toggle("activo", !!sel[k]); b.setAttribute("aria-pressed", sel[k] ? "true" : "false");
+      } });
+      caja.appendChild(b);
+    });
+    return caja;
+  }
+  function numerosDe(sel) { return Object.keys(sel).map(Number).sort(function (a, b) { return a - b; }); }
+  function imprimirGen(nodo) {
+    var caja = document.getElementById("impresion-gen");
+    if (!caja) { caja = h("div", { id: "impresion-gen" }); document.body.appendChild(caja); }
+    vaciar(caja).appendChild(nodo);
+    document.body.classList.add("imprimiendo-gen");
+    var fin = function () { document.body.classList.remove("imprimiendo-gen"); vaciar(caja); window.removeEventListener("afterprint", fin); };
+    window.addEventListener("afterprint", fin);
+    window.print();
+  }
+  function cabeceraVistaGrupo(titulo, area) {
+    return h("div", { class: "fila-titulo" }, [h("h2", { text: titulo }), selectAreaGrupo(area)]);
+  }
+
+  function vistaDiario() {
+    main.classList.add("vista-fija");
+    S.diario = S.diario || [];
+    var editando = null, faltas = {};
+    var fF = h("input", { type: "date", class: "campo", value: hoyISO(), "aria-label": "Fecha" });
+    var fA = opciones(h("select", { class: "campo", "aria-label": "Área" }), AREAS_DIARIO.map(function (a) { return { v: a, t: a }; }), "Lengua");
+    var fS = opciones(h("select", { class: "campo", "aria-label": "SdA" }), [{ v: "", t: "SdA —" }].concat([1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (pn) { return { v: String(pn), t: "SdA " + pn }; })), "");
+    var fT = h("textarea", { class: "campo", rows: "3", placeholder: "Qué se ha trabajado: contenidos, actividades, páginas…" });
+    var fD = h("input", { type: "text", class: "campo", placeholder: "Tareas para casa (opcional)" });
+    var fI = h("textarea", { class: "campo", rows: "2", placeholder: "Incidencias y observaciones del grupo (opcional; alumnado por número)" });
+    var fP = h("input", { type: "text", class: "campo", placeholder: "Para la próxima sesión (opcional)" });
+    var cajaFaltas = h("div");
+    function pintarFaltas() { vaciar(cajaFaltas).appendChild(selectorNumeros(faltas, "Faltas de asistencia")); }
+    pintarFaltas();
+    var bG = h("button", { type: "submit", class: "btn btn-primario", text: "Añadir al diario" });
+    var bC = h("button", { type: "button", class: "btn", text: "Cancelar", hidden: true, onclick: limpiar });
+    function limpiar() {
+      editando = null; form.reset(); fF.value = hoyISO(); faltas = {}; pintarFaltas();
+      bG.textContent = "Añadir al diario"; bC.hidden = true;
+    }
+    var form = h("form", { class: "form-tutoria dia-form", onsubmit: function (e) {
+      e.preventDefault();
+      if (!fT.value.trim() && !fI.value.trim()) { fT.focus(); return; }
+      var d = { fecha: fF.value, area: fA.value, sda: fS.value ? +fS.value : null, trabajo: fT.value.trim(), deberes: fD.value.trim(), incidencias: fI.value.trim(), proxima: fP.value.trim(), faltas: numerosDe(faltas) };
+      if (editando) Object.assign(editando, d);
+      else { d.id = idNuevo(); d.creado = Date.now(); S.diario.push(d); }
+      guardar("meta"); pintar();
+    } }, [
+      h("div", { class: "form-tutoria-fila dia-fila3" }, [fF, fA, fS]),
+      fT, fD, fI, fP,
+      h("div", { class: "nota-pie", text: "Faltas de asistencia (pulsa los números):" }),
+      cajaFaltas,
+      h("div", { class: "acciones acciones-mini" }, [bG, bC]),
+    ]);
+
+    // Filtros y lista.
+    UI.diaArea = UI.diaArea || "";
+    UI.diaMes = UI.diaMes || "";
+    var meses = {};
+    S.diario.forEach(function (d) { if (d.fecha) meses[d.fecha.slice(0, 7)] = true; });
+    var lista = S.diario.filter(function (d) {
+      return (!UI.diaArea || d.area === UI.diaArea) && (!UI.diaMes || (d.fecha || "").slice(0, 7) === UI.diaMes) &&
+        (!UI.diaBuscar || [d.trabajo, d.deberes, d.incidencias, d.proxima].join(" ").toLowerCase().indexOf(UI.diaBuscar.toLowerCase()) >= 0);
+    }).sort(porFechaDesc);
+    var filtros = h("div", { class: "filtros dia-filtros" }, [
+      opciones(h("select", { class: "campo", "aria-label": "Filtrar por área", onchange: function (e) { UI.diaArea = e.target.value; pintar(); } }), [{ v: "", t: "Todas las áreas" }].concat(AREAS_DIARIO.map(function (a) { return { v: a, t: a }; })), UI.diaArea),
+      opciones(h("select", { class: "campo", "aria-label": "Filtrar por mes", onchange: function (e) { UI.diaMes = e.target.value; pintar(); } }), [{ v: "", t: "Todos los meses" }].concat(Object.keys(meses).sort().reverse().map(function (m) {
+        return { v: m, t: new Date(m + "-15T12:00:00").toLocaleDateString("es-ES", { month: "long", year: "numeric" }) };
+      })), UI.diaMes),
+      h("input", { type: "search", class: "campo", placeholder: "Buscar…", value: UI.diaBuscar || "", "aria-label": "Buscar en el diario", onchange: function (e) { UI.diaBuscar = e.target.value.trim(); pintar(); } }),
+      h("button", { type: "button", class: "btn", text: "🖨 Imprimir", title: "Imprime las sesiones que se ven con estos filtros", onclick: function () { imprimirGen(documentoDiario(lista)); } }),
+    ]);
+    var ul = h("ul", { class: "lista-tutoria dia-lista" });
+    lista.forEach(function (d) {
+      ul.appendChild(h("li", { class: "dia-" + (d.area || "Otra").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "") }, [
+        h("div", { class: "tut-cab" }, [h("strong", { text: fechaSemana(d.fecha) }), h("span", { class: "tut-tipo", text: d.area + (d.sda ? " · SdA " + d.sda : "") })]),
+        d.trabajo ? h("div", { class: "tut-texto", text: d.trabajo }) : null,
+        d.deberes ? h("div", { class: "tut-acuerdo" }, [h("strong", { text: "Tareas: " }), d.deberes]) : null,
+        d.incidencias ? h("div", { class: "tut-acuerdo" }, [h("strong", { text: "Incidencias: " }), d.incidencias]) : null,
+        d.proxima ? h("div", { class: "tut-acuerdo" }, [h("strong", { text: "Próxima sesión: " }), d.proxima]) : null,
+        d.faltas && d.faltas.length ? h("div", { class: "tut-acuerdo" }, [h("strong", { text: "Faltas: " }), "n.º " + d.faltas.join(", ")]) : null,
+        h("div", { class: "tut-acciones" }, [
+          h("button", { type: "button", class: "btn-enlace", text: "Editar", onclick: function () {
+            editando = d;
+            fF.value = d.fecha || ""; fA.value = d.area || "Otra"; fS.value = d.sda ? String(d.sda) : ""; fT.value = d.trabajo || ""; fD.value = d.deberes || ""; fI.value = d.incidencias || ""; fP.value = d.proxima || "";
+            faltas = {}; (d.faltas || []).forEach(function (k) { faltas[k] = true; }); pintarFaltas();
+            bG.textContent = "Guardar cambios"; bC.hidden = false; fT.focus();
+          } }),
+          h("button", { type: "button", class: "btn-enlace", text: "Duplicar para hoy", title: "Copia esta sesión con la fecha de hoy para no escribirla de nuevo", onclick: function () {
+            limpiar(); fA.value = d.area || "Otra"; fS.value = d.sda ? String(d.sda) : ""; fT.value = d.trabajo || ""; fP.value = ""; fT.focus();
+          } }),
+          h("button", { type: "button", class: "btn-enlace", text: "Borrar", onclick: function () {
+            if (confirm("¿Borrar esta sesión del diario?")) { S.diario.splice(S.diario.indexOf(d), 1); guardar("meta"); pintar(); }
+          } }),
+        ]),
+      ]));
+    });
+    if (!lista.length) ul.appendChild(h("li", { class: "vacio", text: S.diario.length ? "Ninguna sesión con estos filtros." : "El diario está vacío. Añade la primera sesión a la izquierda." }));
+
+    // Resumen de faltas del periodo filtrado.
+    var cuenta = {};
+    lista.forEach(function (d) { (d.faltas || []).forEach(function (k) { cuenta[k] = (cuenta[k] || 0) + 1; }); });
+    var resumenFaltas = Object.keys(cuenta).length ? h("p", { class: "nota-pie dia-res-faltas" }, [h("strong", { text: "Faltas en lo que se ve: " }),
+      Object.keys(cuenta).map(Number).sort(function (a, b) { return cuenta[b] - cuenta[a] || a - b; }).map(function (k) { return "n.º " + k + " (" + cuenta[k] + ")"; }).join(" · ")]) : null;
+
+    main.appendChild(h("div", { class: "ficha-2col ficha-diario" }, [
+      h("section", { class: "col" }, [
+        cabeceraVistaGrupo("Diario de clase", "diario"),
+        h("p", { class: "nota-pie", text: "Una entrada por sesión. Alumnado solo por número de lista." }),
+        h("div", { class: "col-scroll" }, [form]),
+      ]),
+      h("section", { class: "col" }, [
+        h("div", { class: "fila-titulo" }, [h("h3", { text: "Sesiones (" + lista.length + (lista.length !== S.diario.length ? " de " + S.diario.length : "") + ")" })]),
+        filtros, resumenFaltas,
+        h("div", { class: "col-scroll" }, [ul]),
+      ]),
+    ]));
+  }
+  function documentoDiario(lista) {
+    var t = h("table", { class: "gen-tabla" }, [h("thead", {}, [h("tr", {}, ["Fecha", "Área", "Trabajo realizado", "Tareas", "Incidencias / próxima sesión", "Faltas"].map(function (x) { return h("th", { text: x }); }))])]);
+    var tb = h("tbody");
+    lista.slice().reverse().forEach(function (d) {
+      tb.appendChild(h("tr", {}, [
+        h("td", { text: fechaDMA(d.fecha) }),
+        h("td", { text: d.area + (d.sda ? " · SdA " + d.sda : "") }),
+        h("td", { text: d.trabajo || "" }),
+        h("td", { text: d.deberes || "" }),
+        h("td", { text: [d.incidencias, d.proxima ? "Próxima: " + d.proxima : ""].filter(Boolean).join("\n") }),
+        h("td", { text: (d.faltas || []).join(", ") }),
+      ]));
+    });
+    t.appendChild(tb);
+    return h("div", { class: "gen-doc" }, [h("h1", { text: "Diario de clase · " + (S.grupo || "") }), t]);
+  }
+
+  function vistaAnotaciones() {
+    main.classList.add("vista-fija");
+    S.anotaciones = S.anotaciones || [];
+    var editando = null, implicados = {};
+    var fF = h("input", { type: "date", class: "campo", value: hoyISO(), "aria-label": "Fecha" });
+    var fC = opciones(h("select", { class: "campo", "aria-label": "Tipo" }), CATEGORIAS_ANOT.map(function (c) { return { v: c.id, t: c.t }; }), "recordatorio");
+    var fX = h("textarea", { class: "campo", rows: "4", placeholder: "Anotación (alumnado solo por número)" });
+    var fL = h("input", { type: "date", class: "campo", "aria-label": "Fecha límite (opcional)", title: "Fecha límite (opcional)" });
+    var fPend = h("input", { type: "checkbox", checked: true });
+    var cajaImp = h("div");
+    function pintarImp() { vaciar(cajaImp).appendChild(selectorNumeros(implicados, "Alumnado implicado")); }
+    pintarImp();
+    var bG = h("button", { type: "submit", class: "btn btn-primario", text: "Añadir anotación" });
+    var bC = h("button", { type: "button", class: "btn", text: "Cancelar", hidden: true, onclick: function () {
+      editando = null; form.reset(); fF.value = hoyISO(); fPend.checked = true; implicados = {}; pintarImp(); bG.textContent = "Añadir anotación"; bC.hidden = true;
+    } });
+    var form = h("form", { class: "form-tutoria dia-form", onsubmit: function (e) {
+      e.preventDefault();
+      var texto = fX.value.trim();
+      if (!texto) { fX.focus(); return; }
+      var d = { fecha: fF.value, cat: fC.value, texto: texto, limite: fL.value || "", pendiente: fPend.checked, alumnos: numerosDe(implicados) };
+      if (editando) Object.assign(editando, d);
+      else { d.id = idNuevo(); d.creado = Date.now(); S.anotaciones.push(d); }
+      guardar("meta"); pintar();
+    } }, [
+      h("div", { class: "form-tutoria-fila" }, [fF, fC]),
+      fX,
+      h("div", { class: "form-tutoria-fila" }, [h("label", { class: "nota-pie dia-lab" }, ["Fecha límite (opcional)", fL]), h("label", { class: "check" }, [fPend, " Pendiente de hacer"])]),
+      h("div", { class: "nota-pie", text: "Alumnado implicado (opcional):" }),
+      cajaImp,
+      h("div", { class: "acciones acciones-mini" }, [bG, bC]),
+    ]);
+
+    UI.anoCat = UI.anoCat || "";
+    var hoy = hoyISO();
+    var lista = S.anotaciones.filter(function (d) {
+      return (!UI.anoCat || d.cat === UI.anoCat) && (!UI.anoPend || d.pendiente) &&
+        (!UI.anoBuscar || (d.texto || "").toLowerCase().indexOf(UI.anoBuscar.toLowerCase()) >= 0);
+    }).sort(function (a, b) {
+      // Pendientes primero (las de fecha límite más cercana arriba); luego por fecha.
+      if (!!a.pendiente !== !!b.pendiente) return a.pendiente ? -1 : 1;
+      if (a.pendiente && (a.limite || b.limite)) return (a.limite || "9999").localeCompare(b.limite || "9999");
+      return porFechaDesc(a, b);
+    });
+    var nPend = S.anotaciones.filter(function (d) { return d.pendiente; }).length;
+    var filtros = h("div", { class: "filtros dia-filtros" }, [
+      opciones(h("select", { class: "campo", "aria-label": "Filtrar por tipo", onchange: function (e) { UI.anoCat = e.target.value; pintar(); } }), [{ v: "", t: "Todos los tipos" }].concat(CATEGORIAS_ANOT.map(function (c) { return { v: c.id, t: c.t }; })), UI.anoCat),
+      h("label", { class: "check" }, [h("input", { type: "checkbox", checked: !!UI.anoPend, onchange: function (e) { UI.anoPend = e.target.checked; pintar(); } }), " Solo pendientes"]),
+      h("input", { type: "search", class: "campo", placeholder: "Buscar…", value: UI.anoBuscar || "", "aria-label": "Buscar en las anotaciones", onchange: function (e) { UI.anoBuscar = e.target.value.trim(); pintar(); } }),
+      h("button", { type: "button", class: "btn", text: "🖨 Imprimir", onclick: function () { imprimirGen(documentoAnotaciones(lista)); } }),
+    ]);
+    var ul = h("ul", { class: "lista-tutoria dia-lista" });
+    lista.forEach(function (d) {
+      var vencida = d.pendiente && d.limite && d.limite < hoy;
+      ul.appendChild(h("li", { class: "ano-" + d.cat + (d.pendiente ? "" : " ano-hecha") }, [
+        h("div", { class: "tut-cab" }, [
+          h("label", { class: "check ano-check", title: d.pendiente ? "Marcar como hecha" : "Volver a pendiente" }, [h("input", { type: "checkbox", checked: !d.pendiente, onchange: function (e) { d.pendiente = !e.target.checked; guardar("meta"); pintar(); } }), h("strong", { text: " " + fechaLarga(d.fecha) })]),
+          h("span", { class: "tut-tipo", text: nombreCatAnot(d.cat) }),
+        ]),
+        h("div", { class: "tut-texto", text: d.texto }),
+        d.limite ? h("div", { class: "tut-acuerdo" + (vencida ? " ano-vencida" : "") }, [h("strong", { text: "Fecha límite: " }), fechaDMA(d.limite) + (vencida ? " (pasada)" : "")]) : null,
+        d.alumnos && d.alumnos.length ? h("div", { class: "tut-acuerdo" }, [h("strong", { text: "Alumnado: " }), "n.º " + d.alumnos.join(", ")]) : null,
+        h("div", { class: "tut-acciones" }, [
+          h("button", { type: "button", class: "btn-enlace", text: "Editar", onclick: function () {
+            editando = d;
+            fF.value = d.fecha || ""; fC.value = d.cat || "otra"; fX.value = d.texto || ""; fL.value = d.limite || ""; fPend.checked = !!d.pendiente;
+            implicados = {}; (d.alumnos || []).forEach(function (k) { implicados[k] = true; }); pintarImp();
+            bG.textContent = "Guardar cambios"; bC.hidden = false; fX.focus();
+          } }),
+          h("button", { type: "button", class: "btn-enlace", text: "Borrar", onclick: function () {
+            if (confirm("¿Borrar esta anotación?")) { S.anotaciones.splice(S.anotaciones.indexOf(d), 1); guardar("meta"); pintar(); }
+          } }),
+        ]),
+      ]));
+    });
+    if (!lista.length) ul.appendChild(h("li", { class: "vacio", text: S.anotaciones.length ? "Ninguna anotación con estos filtros." : "Sin anotaciones. Escribe la primera a la izquierda." }));
+
+    main.appendChild(h("div", { class: "ficha-2col ficha-diario" }, [
+      h("section", { class: "col" }, [
+        cabeceraVistaGrupo("Anotaciones del profesor", "anotaciones"),
+        h("p", { class: "nota-pie", text: "Recordatorios, tareas, ideas, coordinación… Marca la casilla cuando esté hecha." }),
+        h("div", { class: "col-scroll" }, [form]),
+      ]),
+      h("section", { class: "col" }, [
+        h("div", { class: "fila-titulo" }, [h("h3", { text: "Anotaciones (" + lista.length + ") · " + nPend + " pendiente" + (nPend === 1 ? "" : "s") })]),
+        filtros,
+        h("div", { class: "col-scroll" }, [ul]),
+      ]),
+    ]));
+  }
+  function documentoAnotaciones(lista) {
+    var t = h("table", { class: "gen-tabla" }, [h("thead", {}, [h("tr", {}, ["Fecha", "Tipo", "Anotación", "Alumnado", "Límite", "Estado"].map(function (x) { return h("th", { text: x }); }))])]);
+    var tb = h("tbody");
+    lista.forEach(function (d) {
+      tb.appendChild(h("tr", {}, [
+        h("td", { text: fechaDMA(d.fecha) }), h("td", { text: nombreCatAnot(d.cat) }), h("td", { text: d.texto }),
+        h("td", { text: (d.alumnos || []).join(", ") }), h("td", { text: fechaDMA(d.limite) }), h("td", { text: d.pendiente ? "Pendiente" : "Hecha" }),
+      ]));
+    });
+    t.appendChild(tb);
+    return h("div", { class: "gen-doc" }, [h("h1", { text: "Anotaciones del profesor · " + (S.grupo || "") }), t]);
   }
 
 
@@ -3862,7 +4143,7 @@ import "./auth.js";
   function exportar() {
     S.ultimaCopia = new Date().toISOString();
     guardar("meta");
-    var copia = { version: S.version, exportado: S.ultimaCopia, grupo: S.grupo || "", numAlumnos: nAlumnos(), alumnos: S.alumnos, registros: S.registros, plantillas: S.plantillas, medidas: S.medidas, tutoria: S.tutoria, refuerzo: S.refuerzo || {}, seneca: S.seneca, tareas: S.tareas, practica: S.practica, plastica: S.plastica, lectura: S.lectura || null, equiv: S.equiv || {}, ultimaCopia: S.ultimaCopia };
+    var copia = { version: S.version, exportado: S.ultimaCopia, grupo: S.grupo || "", numAlumnos: nAlumnos(), alumnos: S.alumnos, registros: S.registros, plantillas: S.plantillas, medidas: S.medidas, tutoria: S.tutoria, refuerzo: S.refuerzo || {}, seneca: S.seneca, tareas: S.tareas, practica: S.practica, plastica: S.plastica, lectura: S.lectura || null, equiv: S.equiv || {}, diario: S.diario || [], anotaciones: S.anotaciones || [], ultimaCopia: S.ultimaCopia };
     var blob = new Blob([JSON.stringify(copia, null, 1)], { type: "application/json" });
     var a = h("a", { href: URL.createObjectURL(blob), download: "cuaderno-evaluacion-" + S.ultimaCopia.slice(0, 10) + ".json" });
     document.body.appendChild(a);

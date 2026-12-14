@@ -1177,3 +1177,40 @@ body { font-size: 14px; }
 .sus-barra span { display: flex; align-items: center; justify-content: center; min-width: 14px; }
 .sus-fila-total th, .sus-fila-total td { border-top: 2px solid var(--borde); font-weight: 700; }
 .sus-fila-sus th { background: var(--insuf-bg); }
+
+/* Diario de clase y anotaciones del profesor */
+@media (min-width: 1100px) { .vista-fija .ficha-diario { grid-template-columns: minmax(340px, 0.9fr) minmax(0, 1.4fr); } }
+.dia-form textarea { resize: vertical; }
+.dia-fila3 { grid-template-columns: 1fr 1fr .8fr; }
+.dia-nums { display: flex; flex-wrap: wrap; gap: 3px; }
+.dia-num { min-width: 32px; height: 30px; border: 1px solid var(--borde); border-radius: 6px; background: var(--superficie-2); color: var(--texto); font: inherit; font-weight: 700; font-size: .82rem; cursor: pointer; }
+.dia-num.activo { background: var(--primario); border-color: var(--primario); color: #fff; }
+.dia-filtros { margin: 4px 0 6px; gap: 6px 8px; align-items: center; }
+.dia-filtros .campo { padding: 4px 8px; font-size: .85rem; width: auto; }
+.dia-lista { font-size: .88rem; }
+.dia-lista li { border-left-color: var(--texto-3); }
+.dia-lengua { border-left-color: var(--lengua) !important; }
+.dia-matematicas { border-left-color: var(--mates, #2e9b57) !important; }
+.dia-plastica { border-left-color: #b46ad0 !important; }
+.dia-tutoria { border-left-color: var(--dif) !important; }
+.dia-res-faltas { margin: 0 0 6px; }
+.dia-lab { display: flex; flex-direction: column; gap: 2px; }
+.ano-hecha { opacity: .6; }
+.ano-hecha .tut-texto { text-decoration: line-through; }
+.ano-tarea { border-left-color: var(--dif) !important; }
+.ano-familias { border-left-color: var(--lengua) !important; }
+.ano-idea { border-left-color: #0ca30c !important; }
+.ano-vencida { color: var(--insuf-tx); font-weight: 700; }
+.ano-check { gap: 4px; }
+#impresion-gen { display: none; }
+.gen-doc h1 { font-size: 16px; margin: 0 0 8px; }
+.gen-tabla { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+.gen-tabla th, .gen-tabla td { border: 1px solid #000; padding: 3px 5px; vertical-align: top; text-align: left; white-space: pre-wrap; }
+.gen-tabla thead th { background: #e6e6e6; }
+@media print {
+  body.imprimiendo-gen { background: #fff; color: #000; }
+  body.imprimiendo-gen #app, body.imprimiendo-gen #cargando, body.imprimiendo-gen #acceso { display: none !important; }
+  body.imprimiendo-gen #impresion-gen { display: block; }
+  .gen-tabla tr { break-inside: avoid; }
+  .gen-tabla thead th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
