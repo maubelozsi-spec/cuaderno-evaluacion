@@ -1189,17 +1189,18 @@ import "./auth.js";
   // de examen, y las de examen solo se muestran como referencia en Lengua
   // y Matemáticas. Se guardan en el documento meta (una escritura agrupada
   // por cambio): S.notasEval = { areas: [{ c, t }], ev: { "1": { n: { CÓDIGO: nota } }, "2": …, "f": … } }.
+  // Códigos y nombres de la leyenda «Materias» de Séneca.
   var AREAS_EVAL_INI = [
     { c: "CMN", t: "Conocimiento del Medio Natural, Social y Cultural" },
     { c: "EAR", t: "Educación Artística" },
     { c: "EFI", t: "Educación Física" },
     { c: "LCL", t: "Lengua Castellana y Literatura" },
-    { c: "ING", t: "Lengua Extranjera (Inglés)" },
+    { c: "ING", t: "Inglés (Primer Idioma)" },
     { c: "MAT", t: "Matemáticas" },
-    { c: "FR2", t: "Segunda Lengua Extranjera (Francés)" },
-    { c: "ALCT", t: "" },
-    { c: "REL", t: "Religión" },
-    { c: "MIS", t: "" },
+    { c: "FR2", t: "Francés (Segundo Idioma)" },
+    { c: "ALCT", t: "Área Lingüística de carácter transversal" },
+    { c: "REL", t: "Religión Católica" },
+    { c: "RIS", t: "Religión Islámica" },
     { c: "ATEDU", t: "Atención Educativa" },
   ];
   var EVALS = [{ id: "1", t: "1.ª evaluación", c: "1.ª ev." }, { id: "2", t: "2.ª evaluación", c: "2.ª ev." }, { id: "f", t: "Evaluación final", c: "Final" }];
@@ -1208,6 +1209,22 @@ import "./auth.js";
     if (!S.notasEval) S.notasEval = { areas: AREAS_EVAL_INI.map(function (a) { return { c: a.c, t: a.t }; }), ev: {} };
     S.notasEval.areas = S.notasEval.areas || [];
     S.notasEval.ev = S.notasEval.ev || {};
+    // La primera versión leyó mal «RIS» (Religión Islámica) como «MIS».
+    var NE = S.notasEval;
+    if (!NE.revRIS) {
+      NE.revRIS = true;
+      var mis = NE.areas.filter(function (a) { return a.c === "MIS"; })[0];
+      if (mis && !NE.areas.some(function (a) { return a.c === "RIS"; })) {
+        mis.c = "RIS";
+        Object.keys(NE.ev).forEach(function (ev) { Object.keys(NE.ev[ev]).forEach(function (n) {
+          var o = NE.ev[ev][n]; if (o.MIS !== undefined) { o.RIS = o.MIS; delete o.MIS; }
+        }); });
+      }
+      NE.areas.forEach(function (a) {
+        var d = AREAS_EVAL_INI.filter(function (x) { return x.c === a.c; })[0];
+        if (d && !a.t) a.t = d.t;
+      });
+    }
     return S.notasEval;
   }
   function nombreEv(id) { return (EVALS.filter(function (e) { return e.id === id; })[0] || EVALS[0]).t; }
@@ -1298,6 +1315,66 @@ import "./auth.js";
       } })]),
     ]);
   }
+  // Pegar las notas de golpe (desde la hoja de Séneca copiada a mano o una
+  // hoja de cálculo): una línea por alumno en el orden de la lista y una
+  // columna por área en el orden de «Áreas». Con tabuladores, la celda vacía
+  // es «sin nota»; separando con espacios o «;», usa «-». Se guarda con una
+  // sola escritura del documento meta.
+  function leerPegadoEv(txt, areas, lista) {
+    var lineas = String(txt).split(/\r?\n/).filter(function (l) { return l.trim() !== "" && l.trim().charAt(0) !== "#"; });
+    var filas = [], errores = [];
+    lineas.forEach(function (l, i) {
+      var cel = l.indexOf("\t") >= 0 ? l.split("\t") : l.trim().split(/[\s;]+/);
+      while (cel.length > areas.length && String(cel[cel.length - 1]).trim() === "") cel.pop();
+      if (cel.length > areas.length) { errores.push("Línea " + (i + 1) + ": " + cel.length + " columnas y hay " + areas.length + " áreas."); return; }
+      var notas = {};
+      cel.forEach(function (v, j) {
+        v = String(v).trim();
+        if (v === "" || v === "-" || v === "—") return;
+        var x = leerNotaInput(v);
+        if (x === undefined || x === null) errores.push("Línea " + (i + 1) + ", " + areas[j].c + ": «" + v + "» no es una nota de 0 a 10.");
+        else notas[areas[j].c] = x;
+      });
+      filas.push(notas);
+    });
+    if (filas.length > lista.length) errores.push("Hay " + filas.length + " líneas y solo " + lista.length + " alumnos en la lista.");
+    return { filas: filas, errores: errores };
+  }
+  function pegadorNotasEv(ev, alCambiar) {
+    var NE = notasEval(), lista = activos();
+    var ta = h("textarea", { class: "campo nev-pegar-ta", rows: "8", spellcheck: "false", placeholder: "Una línea por alumno (n.º " + (lista[0] || 1) + ", n.º " + (lista[1] || 2) + "…), una columna por área en este orden:\n" + NE.areas.map(function (a) { return a.c; }).join("  ") + "\nEjemplo: 9 9 9 9 8 9 8 - 8 - -" });
+    var info = h("p", { class: "nota-pie nev-pegar-info" });
+    var btn = h("button", { type: "button", class: "btn btn-mini", text: "Poner estas notas", disabled: true });
+    var res = null;
+    function revisar() {
+      res = leerPegadoEv(ta.value, NE.areas, lista);
+      var n = res.filas.reduce(function (s, f) { return s + Object.keys(f).length; }, 0);
+      var pisa = 0;
+      res.filas.forEach(function (f, i) { NE.areas.forEach(function (a) { var x = notaEv(ev, lista[i], a.c); if (x !== null && x !== f[a.c]) pisa++; }); });
+      if (!ta.value.trim()) info.textContent = "";
+      else if (res.errores.length) info.textContent = "⚠ " + res.errores.slice(0, 4).join(" ");
+      else info.textContent = res.filas.length + " alumnos (n.º " + lista[0] + " a n.º " + lista[res.filas.length - 1] + ") · " + n + " notas" + (pisa ? " · cambia " + pisa + " nota(s) ya puestas" : "") + (res.filas.length < lista.length ? " · faltan " + (lista.length - res.filas.length) + " alumnos: se quedan como están" : "") + ".";
+      btn.disabled = !ta.value.trim() || res.errores.length > 0 || !res.filas.length;
+    }
+    ta.addEventListener("input", revisar);
+    btn.addEventListener("click", function () {
+      if (!res || res.errores.length) return;
+      if (!confirm("¿Poner estas notas en la " + nombreEv(ev).toLowerCase() + "? Las de cada alumno pegado se sustituyen por las de su línea.")) return;
+      var E = NE.ev; E[ev] = E[ev] || {};
+      res.filas.forEach(function (f, i) {
+        var n = lista[i];
+        if (Object.keys(f).length) E[ev][n] = f; else delete E[ev][n];
+      });
+      guardar("meta");
+      UI.nevPegarAbierto = false;
+      alCambiar();
+    });
+    return h("details", { class: "nev-det", open: UI.nevPegarAbierto ? "" : null, ontoggle: function (e) { UI.nevPegarAbierto = e.target.open; } }, [
+      h("summary", { text: "📋 Pegar notas de toda la clase" }),
+      h("p", { class: "nota-pie", text: "Para no teclearlas una a una: pega una línea por alumno, en el orden de la lista, con las notas en el orden de las áreas (" + NE.areas.map(function (a) { return a.c; }).join(" · ") + "). Desde una hoja de cálculo, copia y pega tal cual; escribiéndolas, sepáralas con espacios y pon «-» donde no hay nota. Va a la " + nombreEv(ev).toLowerCase() + "." }),
+      ta, info, btn,
+    ]);
+  }
   function textoAprob(r) {
     return r.num ? Math.round(100 * r.ap / r.num) + " % (" + r.sus + ")" : "";
   }
@@ -1354,6 +1431,7 @@ import "./auth.js";
       h("p", { class: "nota-pie", text: "Notas que pones en Séneca, aparte de las de los exámenes (no cambian ninguna). En LCL y MAT, «SdA» es la media de tus exámenes como referencia. Intro = casilla de abajo." }),
       reparto,
       editorAreasEv(pintar),
+      pegadorNotasEv(ev, pintar),
       h("div", { class: "col-scroll" }, [tabla]),
     ]));
   }
