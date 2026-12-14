@@ -2809,7 +2809,10 @@ import "./auth.js";
     for (var pn = 1; pn <= CE_PRUEBAS[area].length; pn++) {
       var r = leerReg(n, area, pn);
       if (!r || r.np || !r.items) continue;
-      plantilla(area, pn, versionDe(n, area, pn)).forEach(function (it) {
+      // La prueba adaptada (ACS) evalúa contenidos de otro nivel: no es
+      // evidencia de los apartados del programa de refuerzo de 5.º.
+      if (versionDe(n, area, pn) === "acs") continue;
+      plantilla(area, pn, "ordinaria").forEach(function (it) {
         var e = estadoItem(r, it.id);
         if (e === null) return;
         equivDe(area, it.contenido).ids.forEach(function (id) {
