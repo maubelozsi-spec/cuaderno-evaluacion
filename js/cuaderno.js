@@ -134,15 +134,10 @@ import "./auth.js";
       if (x.tutoria) s.tutoria[d.id] = x.tutoria;
       if (x.refuerzo) s.refuerzo[d.id] = x.refuerzo;
     });
-    // Cuadernos creados antes de que hubiera varias cuentas (5.º C): se
-    // conservan su nombre de grupo y el perfil fijo de un alumno, que hasta
-    // ahora eran valores fijos y no estaban guardados.
+    // Cuadernos creados antes de que hubiera varias cuentas: se conserva
+    // su nombre de grupo, que hasta entonces era un valor fijo.
     var conDatos = !!m || !res[1].empty;
     if (conDatos && !s.grupo) { s.grupo = GRUPO_ORIGINAL; pendientes.meta = true; }
-    if (conDatos && !s.alumnos["17"]) {
-      s.alumnos["17"] = { activo: true, perfil: {} };
-      pendientes["17"] = true;
-    }
     return s;
   }
 
@@ -2135,42 +2130,11 @@ import "./auth.js";
   //
   // Notas de trabajos de Plástica de 5.º A, B y C: una tabla por grupo,
   // alumnado por número y una columna por trabajo, que se pueden añadir,
-  // renombrar y quitar. Va en el documento del cuaderno (plastica). La
-  // primera vez se cargan las notas transcritas en js/plastica-datos.js.
-
-  function plasticaDesdeInicial() {
-    var p = { orden: CE_PLASTICA_INICIAL.orden.slice(), grupos: {} };
-    p.orden.forEach(function (g) {
-      var src = CE_PLASTICA_INICIAL.grupos[g];
-      var notas = {};
-      src.filas.forEach(function (fila, i) {
-        var o = {};
-        fila.forEach(function (v, j) { if (v !== "") o[src.trabajos[j].id] = v; });
-        notas[String(i + 1)] = o;
-      });
-      p.grupos[g] = { nombre: src.nombre, n: src.filas.length, trabajos: JSON.parse(JSON.stringify(src.trabajos)), notas: notas };
-    });
-    return p;
-  }
-  // Las notas transcritas son del cuaderno original (5.º C · 2026-27);
-  // una cuenta nueva empieza sin grupos y los crea con «+ Grupo».
+  // renombrar y quitar. Va en el documento del cuaderno (plastica). Sin
+  // datos guardados empieza sin grupos y se crean con «+ Grupo».
   function plastica() {
     if (!S.plastica || !S.plastica.grupos) {
-      S.plastica = S.grupo === GRUPO_ORIGINAL ? plasticaDesdeInicial() : { orden: [], grupos: {} };
-      S.plastica.tardeMarcada = true;
-      guardar("meta");
-    }
-    // Cuaderno cargado antes de existir la marca de entrega tardía: los
-    // 5 que en el papel eran un 0 con un 5 encima pasan a "5t".
-    if (!S.plastica.tardeMarcada) {
-      Object.keys(CE_PLASTICA_TARDE).forEach(function (g) {
-        var gr = S.plastica.grupos[g];
-        if (!gr) return;
-        CE_PLASTICA_TARDE[g].forEach(function (x) {
-          var o = gr.notas[String(x[0])];
-          if (o && o[x[1]] === "5") o[x[1]] = "5t";
-        });
-      });
+      S.plastica = { orden: [], grupos: {} };
       S.plastica.tardeMarcada = true;
       guardar("meta");
     }
@@ -2410,11 +2374,6 @@ import "./auth.js";
   function lectura() {
     if (!S.lectura || !S.lectura.datos) {
       S.lectura = { textos: {}, datos: {} };
-      if (S.grupo === GRUPO_ORIGINAL && typeof CE_LECTURA_INICIAL !== "undefined") {
-        Object.keys(CE_LECTURA_INICIAL).forEach(function (k) {
-          S.lectura.datos[k] = { ini: { ppm: String(CE_LECTURA_INICIAL[k]) } };
-        });
-      }
       guardar("meta");
     }
     S.lectura.textos = S.lectura.textos || {};
