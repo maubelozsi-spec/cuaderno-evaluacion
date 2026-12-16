@@ -2187,7 +2187,42 @@ import "./auth.js";
       S.plastica.cambios.alumna5B8 = true;
       guardar("meta");
     }
+    // «Decoración de Navidad» se puntuó en 5.º C por error y es de 5.º B
+    // (16-dic-2026): sus notas pasan a 5.º B con el mismo número de lista.
+    // Una sola vez y sin pisar nada: si 5.º B ya tiene ese trabajo, solo se
+    // rellenan sus casillas vacías; si alguna tiene otra nota, no se mueve.
+    if (!S.plastica.cambios.navidad5C5B && S.grupo === GRUPO_ORIGINAL) {
+      S.plastica.cambios.navidad5C5B = moverNavidad5C5B(S.plastica);
+      guardar("meta");
+    }
     return S.plastica;
+  }
+  function moverNavidad5C5B(P) {
+    var c = P.grupos["5C"], b = P.grupos["5B"];
+    if (!c || !b) return "sin grupos";
+    var esNav = function (t) { return /navid/.test(normalizar(t.nombre)); };
+    var lc = c.trabajos.filter(esNav);
+    if (lc.length !== 1) return lc.length ? "varios en 5C" : "nada en 5C";
+    var tc = lc[0], lb = b.trabajos.filter(esNav);
+    if (lb.length > 1) return "varios en 5B";
+    var tb = lb[0] || null, mover = [];
+    for (var n = 1; n <= c.n; n++) {
+      var v = (c.notas[String(n)] || {})[tc.id];
+      if (v === undefined || v === "") continue;
+      if (n > b.n) return "no cabe el n.º " + n;
+      var ya = tb ? (b.notas[String(n)] || {})[tb.id] : undefined;
+      if (ya !== undefined && ya !== "" && ya !== v) return "choque en el n.º " + n;
+      mover.push([String(n), v]);
+    }
+    if (!tb) {
+      tb = { id: tc.id, nombre: tc.nombre, fecha: tc.fecha || "" };
+      while (b.trabajos.some(function (t) { return t.id === tb.id; })) tb.id = "t" + Date.now().toString(36);
+      b.trabajos.push(tb);
+    } else if (!tb.fecha && tc.fecha) tb.fecha = tc.fecha;
+    mover.forEach(function (x) { b.notas[x[0]] = b.notas[x[0]] || {}; b.notas[x[0]][tb.id] = x[1]; });
+    c.trabajos.splice(c.trabajos.indexOf(tc), 1);
+    Object.keys(c.notas).forEach(function (k) { delete c.notas[k][tc.id]; });
+    return "movidas " + mover.length;
   }
   // Inserta un alumno en la posición pos: sus casillas quedan vacías y los
   // que van detrás avanzan un número con todas sus notas.
@@ -3633,6 +3668,14 @@ import "./auth.js";
     }
     var gid = P.grupos[UI.plasticaGrupo] ? UI.plasticaGrupo : P.orden[0];
     var gr = P.grupos[gid];
+    var rNav = (P.cambios || {}).navidad5C5B, avisoNav = null;
+    if (typeof rNav === "string" && !P.cambios.navidadVisto && rNav !== "nada en 5C" && rNav !== "sin grupos") {
+      var ok = /^movidas/.test(rNav);
+      avisoNav = h("p", { class: "aviso " + (ok ? "aviso-suave" : "aviso-error"), role: "status" }, [
+        ok ? "Hecho: las " + rNav.replace("movidas ", "") + " notas de «Decoración de Navidad» han pasado de 5.º C a 5.º B, con el mismo número de lista. " : "No se ha pasado «Decoración de Navidad» de 5.º C a 5.º B (" + rNav + "): no se ha tocado nada. Hazlo con PASAR pulsando el nombre del trabajo. ",
+        h("button", { type: "button", class: "btn btn-mini", text: "Entendido", onclick: function () { P.cambios.navidadVisto = true; guardar("meta"); pintar(); } }),
+      ]);
+    }
 
     var seg = h("div", { class: "seg", role: "tablist", "aria-label": "Grupo" });
     P.orden.forEach(function (g) {
@@ -3749,6 +3792,7 @@ import "./auth.js";
           h("button", { type: "button", class: "btn", text: "+ Grupo", title: "Crear otro grupo de Plástica", onclick: nuevoGrupoPlastica }),
         ]),
       ]),
+      avisoNav,
       h("div", { class: "pl-enlace" }, [
         leyendaNotas(),
         h("label", { class: "check", title: "Sus notas de Plástica salen en Grupo clase y en el Resumen de este cuaderno" }, [
