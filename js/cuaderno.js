@@ -3761,7 +3761,7 @@ import "./auth.js";
       h("p", { class: "nota-pie" }, [
         "Escribe la nota en la casilla: 8 · 8,5 · 9+1 (punto extra, hasta 10) · — si no se valora. Intro pasa al siguiente. ",
         h("strong", { text: "0" }), " = no lo trajo el día de entrega; si lo entrega después, escribe ", h("strong", { text: "5t" }),
-        " (entregado tarde, se marca con ", h("span", { class: "pl-tarde-muestra", text: "t" }), "). La media no cuenta vacías ni «—». Pulsa el nombre de un trabajo para renombrarlo, moverlo o quitarlo.",
+        " (entregado tarde, se marca con ", h("span", { class: "pl-tarde-muestra", text: "t" }), "). La media no cuenta vacías ni «—». Pulsa el nombre de un trabajo para renombrarlo, moverlo, pasarlo a otro grupo o quitarlo.",
       ]),
       h("div", { class: "col-scroll" }, [tabla]),
     ]));
@@ -3775,10 +3775,12 @@ import "./auth.js";
 
   function menuTrabajo(gr, j) {
     var tr = gr.trabajos[j];
-    var op = prompt("«" + tr.nombre + "»\n\nEscribe un nombre nuevo para cambiarlo,\n< para moverlo a la izquierda, > a la derecha,\no BORRAR para quitarlo con sus notas.", tr.nombre);
+    var otros = plastica().orden.filter(function (g) { return plastica().grupos[g] !== gr; });
+    var op = prompt("«" + tr.nombre + "»\n\nEscribe un nombre nuevo para cambiarlo,\n< para moverlo a la izquierda, > a la derecha," + (otros.length ? "\nPASAR para llevarlo con sus notas a otro grupo (si lo puntuaste en la clase equivocada)," : "") + "\no BORRAR para quitarlo con sus notas.", tr.nombre);
     if (op === null) return;
     op = op.trim();
     if (!op || op === tr.nombre) return;
+    if (op.toUpperCase() === "PASAR" && otros.length) { pasarTrabajoPlastica(gr, j, otros); return; }
     if (op === "<" || op === ">") {
       var k = op === "<" ? j - 1 : j + 1;
       if (k < 0 || k >= gr.trabajos.length) return;
@@ -3791,6 +3793,48 @@ import "./auth.js";
     } else {
       tr.nombre = op.slice(0, 40);
     }
+    guardar("meta"); pintar();
+  }
+
+  // Trabajo puntuado en el grupo equivocado: sus notas pasan al otro grupo
+  // con el mismo número de lista (1 → 1, 2 → 2…) y desaparecen de este.
+  // Si el destino ya tiene un trabajo con el mismo nombre, van a ese.
+  function pasarTrabajoPlastica(gr, j, otros) {
+    var P = plastica(), tr = gr.trabajos[j];
+    var r = prompt("¿A qué grupo pasas «" + tr.nombre + "»? Escribe el número:\n" + otros.map(function (g, i) { return (i + 1) + ". " + P.grupos[g].nombre; }).join("\n"), otros.length === 1 ? "1" : "");
+    if (r === null) return;
+    var g2 = otros[parseInt(r, 10) - 1];
+    if (!g2) { alert("Escribe un número de la lista."); return; }
+    var dest = P.grupos[g2];
+    var norm = function (t) { return normalizar(t).trim(); };
+    var tr2 = dest.trabajos.filter(function (t) { return norm(t.nombre) === norm(tr.nombre); })[0];
+    var conNota = [], pisa = 0, fuera = [];
+    for (var n = 1; n <= gr.n; n++) {
+      var v = (gr.notas[String(n)] || {})[tr.id];
+      if (v === undefined || v === "") continue;
+      conNota.push(n);
+      if (n > dest.n) fuera.push(n);
+      else if (tr2 && ((dest.notas[String(n)] || {})[tr2.id] || "") !== "") pisa++;
+    }
+    var aviso = "Se pasan " + conNota.length + " notas de «" + tr.nombre + "» de " + gr.nombre + " a " + dest.nombre + ", con el mismo número de lista (el n.º 1 al n.º 1, el 2 al 2…), y se quitan de " + gr.nombre + ".";
+    if (tr2) aviso += "\n" + dest.nombre + " ya tiene «" + tr2.nombre + "»: van ahí" + (pisa ? " y se sustituyen " + pisa + " notas que ya tenía." : ".");
+    if (fuera.length) aviso += "\n⚠ " + dest.nombre + " solo tiene " + dest.n + " alumnos: los n.º " + fuera.join(", ") + " no caben. Añade alumnos en " + dest.nombre + " antes, o cancela.";
+    if (dest.n > gr.n) aviso += "\nDe " + dest.nombre + ", " + (dest.n === gr.n + 1 ? "el n.º " + dest.n + " se queda" : "del n.º " + (gr.n + 1) + " al " + dest.n + " se quedan") + " sin nota en este trabajo.";
+    if (fuera.length) { alert(aviso); return; }
+    if (!confirm(aviso + "\n\n¿Seguir?")) return;
+    if (!tr2) {
+      tr2 = { id: tr.id, nombre: tr.nombre, fecha: tr.fecha || "" };
+      while (dest.trabajos.some(function (t) { return t.id === tr2.id; })) tr2.id = "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      dest.trabajos.push(tr2);
+    } else if (!tr2.fecha && tr.fecha) tr2.fecha = tr.fecha;
+    conNota.forEach(function (n) {
+      var k = String(n);
+      dest.notas[k] = dest.notas[k] || {};
+      dest.notas[k][tr2.id] = gr.notas[k][tr.id];
+    });
+    gr.trabajos.splice(j, 1);
+    Object.keys(gr.notas).forEach(function (n) { delete gr.notas[n][tr.id]; });
+    UI.plasticaGrupo = g2;
     guardar("meta"); pintar();
   }
 
